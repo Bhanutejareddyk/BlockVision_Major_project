@@ -173,36 +173,75 @@ def get_stats():
         owners = set()
         all_loaded_images = []
 
-        # Iterate over all registered images to compute stats and recent images
-        for idx in range(total_images):
-            try:
-                img_hash = blockchain.get_image_by_index(idx)
-                det = blockchain.get_image_details(img_hash)
-                if det.get('exists'):
-                    owner = det.get('owner', '')
-                    if owner:
-                        owners.add(owner.lower())
-                    is_rev = bool(det.get('isRevoked', False))
-                    if is_rev:
-                        total_revoked += 1
-                    else:
-                        total_active += 1
-                        total_verified += 1
-                    cid = det.get('ipfsCID') or det.get('ipfs_cid') or ''
-                    all_loaded_images.append({
-                        'image_hash': img_hash,
-                        'owner': owner,
-                        'timestamp': det.get('timestamp', 0),
-                        'registration_date': datetime.fromtimestamp(det.get('timestamp', 0)).isoformat() if det.get('timestamp') else '',
-                        'filename': det.get('file_name', 'Unknown'),
-                        'ipfsCID': cid,
-                        'ipfsUrl': det.get('ipfsUrl') or (f"https://gateway.pinata.cloud/ipfs/{cid}" if cid else ""),
-                        'isRevoked': is_rev,
-                        'status': 'Revoked' if is_rev else 'Active'
-                    })
-            except Exception as item_err:
-                print(f"[STATS] Error inspecting image at index {idx}: {item_err}")
-                continue
+        # If local ledger, scan all blocks instantly
+        if blockchain.mode == 'local':
+            for idx in range(total_images):
+                try:
+                    img_hash = blockchain.get_image_by_index(idx)
+                    det = blockchain.get_image_details(img_hash)
+                    if det.get('exists'):
+                        owner = det.get('owner', '')
+                        if owner:
+                            owners.add(owner.lower())
+                        is_rev = bool(det.get('isRevoked', False))
+                        if is_rev:
+                            total_revoked += 1
+                        else:
+                            total_active += 1
+                            total_verified += 1
+                        cid = det.get('ipfsCID') or det.get('ipfs_cid') or ''
+                        all_loaded_images.append({
+                            'image_hash': img_hash,
+                            'owner': owner,
+                            'timestamp': det.get('timestamp', 0),
+                            'registration_date': datetime.fromtimestamp(det.get('timestamp', 0)).isoformat() if det.get('timestamp') else '',
+                            'filename': det.get('file_name', 'Unknown'),
+                            'ipfsCID': cid,
+                            'ipfsUrl': det.get('ipfsUrl') or (f"https://gateway.pinata.cloud/ipfs/{cid}" if cid else ""),
+                            'isRevoked': is_rev,
+                            'status': 'Revoked' if is_rev else 'Active'
+                        })
+                except Exception as item_err:
+                    print(f"[STATS] Error inspecting image at index {idx}: {item_err}")
+                    continue
+        else:
+            # Remote Ethereum: Bound queries to latest records to keep stats instant (<100ms)
+            scan_limit = min(total_images, 25)
+            for idx in range(total_images - 1, total_images - 1 - scan_limit, -1):
+                if idx < 0:
+                    break
+                try:
+                    img_hash = blockchain.get_image_by_index(idx)
+                    det = blockchain.get_image_details(img_hash)
+                    if det.get('exists'):
+                        owner = det.get('owner', '')
+                        if owner:
+                            owners.add(owner.lower())
+                        is_rev = bool(det.get('isRevoked', False))
+                        if is_rev:
+                            total_revoked += 1
+                        else:
+                            total_active += 1
+                            total_verified += 1
+                        cid = det.get('ipfsCID') or det.get('ipfs_cid') or ''
+                        all_loaded_images.append({
+                            'image_hash': img_hash,
+                            'owner': owner,
+                            'timestamp': det.get('timestamp', 0),
+                            'registration_date': datetime.fromtimestamp(det.get('timestamp', 0)).isoformat() if det.get('timestamp') else '',
+                            'filename': det.get('file_name', 'Unknown'),
+                            'ipfsCID': cid,
+                            'ipfsUrl': det.get('ipfsUrl') or (f"https://gateway.pinata.cloud/ipfs/{cid}" if cid else ""),
+                            'isRevoked': is_rev,
+                            'status': 'Revoked' if is_rev else 'Active'
+                        })
+                except Exception as item_err:
+                    print(f"[STATS] Error inspecting image at index {idx}: {item_err}")
+                    continue
+            # For remote blockchain, totalActive / totalVerified reflect total unrevoked
+            if total_images > scan_limit:
+                total_active = max(0, total_images - total_revoked)
+                total_verified = total_active
 
         # Sort by timestamp descending for recent images (last 5)
         all_loaded_images.sort(key=lambda x: x.get('timestamp', 0), reverse=True)
@@ -320,7 +359,7 @@ def get_dashboard_stats():
 
 @history_bp.route('/api/all-images', methods=['GET'])
 def get_all_images():
-    """Get all registered images with pagination using wrapper method"""
+    """Get all registered images with newest-first ordering and pagination"""
     try:
         page = request.args.get('page', 1, type=int)
         per_page = request.args.get('per_page', 20, type=int)
@@ -336,41 +375,73 @@ def get_all_images():
         start_idx = (page - 1) * per_page
         end_idx = min(start_idx + per_page, total)
 
-        # Calculate retention cutoff time
-        retention_days = Config.RETENTION_DAYS
-        cutoff_timestamp = datetime.now().timestamp() - (retention_days * 24 * 60 * 60)
-
         images = []
-        for idx in range(start_idx, end_idx):
+        # Query newest records first (index total - 1 down towards 0)
+        for idx in range(total - 1 - start_idx, max(-1, total - 1 - end_idx), -1):
+            if idx < 0 or idx >= total:
+                continue
             try:
-                # Use wrapper instead of direct contract function call
                 image_hash = blockchain.get_image_by_index(idx)
                 details = blockchain.get_image_details(image_hash)
 
+                if not details.get('exists'):
+                    try:
+                        from utils.local_ledger import LocalLedger
+                        details = LocalLedger().get_image_details(image_hash)
+                    except Exception:
+                        pass
+
                 if details.get('exists'):
-                    if details['timestamp'] >= cutoff_timestamp:
-                        cid = details.get('ipfsCID') or details.get('ipfs_cid') or ''
-                        is_rev = bool(details.get('isRevoked', False))
-                        images.append({
-                            'image_hash': image_hash,
-                            'owner': details['owner'],
-                            'timestamp': details['timestamp'],
-                            'registration_date': datetime.fromtimestamp(details['timestamp']).isoformat(),
-                            'filename': details['file_name'],
-                            'ipfsCID': cid,
-                            'ipfsUrl': details.get('ipfsUrl', ''),
-                            'isRevoked': is_rev,
-                            'status': 'Revoked' if is_rev else 'Active'
-                        })
+                    cid = details.get('ipfsCID') or details.get('ipfs_cid') or ''
+                    is_rev = bool(details.get('isRevoked', False))
+                    ts = details.get('timestamp', 0)
+                    images.append({
+                        'image_hash': image_hash,
+                        'owner': details.get('owner', 'Unknown'),
+                        'timestamp': ts,
+                        'registration_date': datetime.fromtimestamp(ts).isoformat() if ts else '',
+                        'filename': details.get('file_name', 'Unknown'),
+                        'ipfsCID': cid,
+                        'ipfsUrl': details.get('ipfsUrl', ''),
+                        'isRevoked': is_rev,
+                        'status': 'Revoked' if is_rev else 'Active'
+                    })
             except Exception as item_err:
                 print(f"Error fetching image at index {idx}: {item_err}")
                 continue
+
+        # If on-chain mode, also merge any local ledger records so images are never lost
+        if blockchain.mode != 'local':
+            try:
+                from utils.local_ledger import LocalLedger
+                local_blocks = LocalLedger()._load()
+                existing_hashes = {img['image_hash'].lower() for img in images}
+                for b in reversed(local_blocks):
+                    h = b['image_hash'].lower()
+                    if h not in existing_hashes:
+                        ts = b.get('timestamp', 0)
+                        cid = b.get('ipfs_cid', '')
+                        is_rev = bool(b.get('isRevoked', False))
+                        images.append({
+                            'image_hash': b['image_hash'],
+                            'owner': b.get('owner', 'Unknown'),
+                            'timestamp': ts,
+                            'registration_date': datetime.fromtimestamp(ts).isoformat() if ts else '',
+                            'filename': b.get('file_name', 'Unknown'),
+                            'ipfsCID': cid,
+                            'ipfsUrl': f"https://gateway.pinata.cloud/ipfs/{cid}" if cid else '',
+                            'isRevoked': is_rev,
+                            'status': 'Revoked' if is_rev else 'Active'
+                        })
+                        existing_hashes.add(h)
+            except Exception as le:
+                pass
 
         total_pages = (total + per_page - 1) // per_page if total > 0 else 1
 
         return jsonify({
             'success': True,
-            'total': total,
+            'total': max(total, len(images)),
             'page': page,
             'per_page': per_page,
             'total_pages': total_pages,

@@ -3,7 +3,7 @@ import json
 import secrets
 import hashlib
 import hmac
-from datetime import datetime
+from datetime import datetime, timezone
 from eth_account import Account
 
 GUEST_CHARS = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"  # 32 characters, no ambiguous 0, O, 1, I
@@ -88,7 +88,7 @@ def create_guest_wallet() -> tuple:
 
     wallets[guest_id] = {
         'wallet_address': wallet_addr,
-        'created_at': datetime.utcnow().isoformat()
+        'created_at': datetime.now(timezone.utc).isoformat()
     }
     _save_guest_wallets(wallets)
     print(f"[GUEST WALLETS] Created {guest_id} -> {wallet_addr}")
@@ -117,7 +117,7 @@ def get_guest_wallet(guest_id: str) -> str | None:
 
         wallets[gid] = {
             'wallet_address': wallet_addr,
-            'created_at': datetime.utcnow().isoformat()
+            'created_at': datetime.now(timezone.utc).isoformat()
         }
         _save_guest_wallets(wallets)
         return wallet_addr

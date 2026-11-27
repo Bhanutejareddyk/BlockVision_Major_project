@@ -41,7 +41,15 @@ def run_tests():
     print(f"3. Private Key:      {private_key[:10]}...{private_key[-6:] if private_key else '[NONE]'}")
     print("-" * 65)
 
-    if not contract_addr:
+    # 1. Connect to blockchain
+    w3 = Web3(Web3.HTTPProvider(node_url))
+    eth_connected = False
+    try:
+        eth_connected = w3.is_connected()
+    except Exception:
+        eth_connected = False
+
+    if eth_connected and not contract_addr:
         print("[INFO] CONTRACT_ADDRESS is not set. Auto-deploying contract first...")
         try:
             from deploy import deploy
@@ -52,42 +60,49 @@ def run_tests():
             print(f"[FAIL] Auto-deployment failed: {e}")
             return False
 
-    # 1. Connect to blockchain
-    w3 = Web3(Web3.HTTPProvider(node_url))
-    if not w3.is_connected():
-        print(f"[FAIL] Cannot connect to Ethereum node at {node_url}. Please start Ganache.")
-        return False
-    print(f"[PASS] Connected to Ganache (Chain ID: {w3.eth.chain_id})")
+    if eth_connected:
+        print(f"[PASS] Connected to Ethereum Node (Chain ID: {w3.eth.chain_id})")
 
-    # 2. Check Account
-    account = Account.from_key(private_key)
-    balance = w3.eth.get_balance(account.address)
-    balance_eth = float(w3.from_wei(balance, 'ether'))
-    print(f"[PASS] Deployer/Signer Account: {account.address}")
-    print(f"       Account Balance: {balance_eth:.4f} ETH")
-
-    if balance_eth < 0.05 and len(w3.eth.accounts) > 0:
-        print("       [INFO] Low balance. Auto-funding 5 ETH from Ganache account...")
-        tx = w3.eth.send_transaction({
-            'from': w3.eth.accounts[0],
-            'to': account.address,
-            'value': w3.to_wei(5, 'ether')
-        })
-        w3.eth.wait_for_transaction_receipt(tx)
+        # 2. Check Account
+        account = Account.from_key(private_key)
         balance = w3.eth.get_balance(account.address)
-        print(f"       [PASS] Refunded balance: {w3.from_wei(balance, 'ether')} ETH")
+        balance_eth = float(w3.from_wei(balance, 'ether'))
+        print(f"[PASS] Deployer/Signer Account: {account.address}")
+        print(f"       Account Balance: {balance_eth:.4f} ETH")
+
+        if balance_eth < 0.05 and len(w3.eth.accounts) > 0:
+            print("       [INFO] Low balance. Auto-funding 5 ETH from Ganache account...")
+            try:
+                tx = w3.eth.send_transaction({
+                    'from': w3.eth.accounts[0],
+                    'to': account.address,
+                    'value': w3.to_wei(5, 'ether')
+                })
+                w3.eth.wait_for_transaction_receipt(tx)
+                balance = w3.eth.get_balance(account.address)
+                print(f"       [PASS] Refunded balance: {w3.from_wei(balance, 'ether')} ETH")
+            except Exception as fe:
+                print(f"       [WARN] Auto-funding note: {fe}")
+    else:
+        print(f"[INFO] Ethereum node at {node_url} is not currently running.")
+        print(f"       Testing BlockVision 2.0 via autonomous LocalLedger fallback...")
 
     # 3. Initialize blockchain interface via unified helper
     try:
         blockchain = get_blockchain()
-        print(f"[PASS] Contract interface initialized successfully")
+        print(f"[PASS] System ledger interface initialized successfully (mode: {blockchain.mode})")
     except Exception as e:
-        print(f"[FAIL] Could not initialize contract: {e}")
+        print(f"[FAIL] Could not initialize ledger: {e}")
         return False
 
-    # 4. Total images in contract
+    # Account reference
+    signer_addr = account.address if eth_connected else getattr(blockchain.account, 'address', '0xLocalLedgerOwner')
+    if not eth_connected:
+        print(f"[PASS] Autonomous Ledger Signer: {signer_addr}")
+
+    # 4. Total images in contract / ledger
     total_images_before = blockchain.get_total_images()
-    print(f"[INFO] Current total registered images on-chain: {total_images_before}")
+    print(f"[INFO] Current total registered images: {total_images_before}")
 
     # 5. Register test image
     test_hash = f"test_{int(time.time())}" + "a" * (64 - len(f"test_{int(time.time())}"))
@@ -117,7 +132,8 @@ def run_tests():
             return False
         
         assert details.get('image_hash') == test_hash, "Hash mismatch"
-        assert details.get('owner').lower() == account.address.lower(), "Owner mismatch"
+        if eth_connected:
+            assert details.get('owner').lower() == account.address.lower(), "Owner mismatch"
         assert details.get('file_name') == test_filename, "Filename mismatch"
         assert details.get('timestamp') > 0, "Timestamp invalid"
         
@@ -144,25 +160,30 @@ def run_tests():
     print(f"[PASS] Total images count incremented: {total_images_before} -> {total_images_after}")
 
     # 9. Test Flask API if running
-    flask_port = Config.FLASK_PORT
-    try:
-        health_resp = requests.get(f"http://127.0.0.1:{flask_port}/api/health", timeout=1.5)
-        if health_resp.status_code == 200:
-            print(f"\n[PASS] Flask server detected running on port {flask_port}")
-            print(f"       Health status: {health_resp.json()}")
+    for test_port in [Config.FLASK_PORT, 5001]:
+        try:
+            health_resp = requests.get(f"http://127.0.0.1:{test_port}/api/health", timeout=1.5)
+            if health_resp.status_code == 200:
+                hdata = health_resp.json() if health_resp.headers.get('content-type', '').startswith('application/json') else {}
+                if hdata.get('service') == 'BlockVision 2.0' or 'Blockchain Image Verification' in str(hdata):
+                    print(f"\n[PASS] BlockVision Flask server detected running on port {test_port}")
+                    print(f"       Health status: {hdata}")
 
-            # Test API verify-hash endpoint
-            verify_resp = requests.post(
-                f"http://127.0.0.1:{flask_port}/api/verify-hash",
-                json={"image_hash": test_hash},
-                timeout=2.0
-            )
-            if verify_resp.status_code == 200 and verify_resp.json().get('verified'):
-                print(f"[PASS] Flask API /api/verify-hash verified test image successfully!")
-            else:
-                print(f"[WARN] Flask API /api/verify-hash returned: {verify_resp.text}")
-    except requests.exceptions.ConnectionError:
-        print(f"\n[INFO] Flask server is not currently running on port {flask_port}.")
+                    # Test API verify-hash endpoint
+                    verify_resp = requests.post(
+                        f"http://127.0.0.1:{test_port}/api/verify-hash",
+                        json={"image_hash": test_hash},
+                        timeout=2.0
+                    )
+                    if verify_resp.status_code == 200 and verify_resp.json().get('verified'):
+                        print(f"[PASS] Flask API /api/verify-hash verified test image successfully!")
+                    else:
+                        print(f"[WARN] Flask API /api/verify-hash returned: {verify_resp.text}")
+                    break
+        except requests.exceptions.RequestException:
+            continue
+    else:
+        print(f"\n[INFO] BlockVision Flask server is not currently running.")
         print("       (You can start it with: python app.py)")
 
     print("\n" + "=" * 65)

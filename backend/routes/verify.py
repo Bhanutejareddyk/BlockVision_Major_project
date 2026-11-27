@@ -1,9 +1,12 @@
 import os
+import re
 import uuid
 import threading
 from datetime import datetime
 from flask import Blueprint, request, jsonify
 from werkzeug.utils import secure_filename
+
+HASH_REGEX = re.compile(r'^[a-zA-Z0-9_-]{16,128}$')
 from utils.hashing import (
     calculate_image_hash, 
     calculate_dhash, 
@@ -306,12 +309,12 @@ def verify_hash():
             ''
         ).strip().lower()
 
-        if not image_hash:
+        if not image_hash or not HASH_REGEX.match(image_hash):
             return jsonify({
                 'success': False,
                 'verified': False,
                 'status': 'ERROR',
-                'error': 'Image hash is required'
+                'error': 'Valid image hash is required (alphanumeric string).'
             }), 400
 
         image_details = get_verified_image_details(image_hash)

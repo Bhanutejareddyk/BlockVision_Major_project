@@ -109,7 +109,11 @@ const Auth = {
                     this.openMetaMaskMobile();
                     return;
                 }
-                throw new Error('MetaMask is not installed. Please install MetaMask extension or use Guest ID.');
+                this.switchModalTab('guest');
+                if (typeof Utils !== 'undefined' && Utils.showToast) {
+                    Utils.showToast('No Web3 Extension', 'Switched to Guest ID mode. Create a Guest ID to continue with zero setup.', 'info');
+                }
+                return;
             }
 
             const wallet = await this.connectWallet();
@@ -188,7 +192,7 @@ const Auth = {
         }
     },
 
-    saveSession(token, wallet, loginType, guestId = null, expiresIn = 86400) {
+    saveSession(token, wallet, loginType, guestId = null, expiresIn = 86400, autoCloseModal = true) {
         localStorage.setItem(this.TOKEN_KEY, token);
         localStorage.setItem(this.WALLET_KEY, wallet.toLowerCase());
         localStorage.setItem(this.LOGIN_TYPE_KEY, loginType);
@@ -204,7 +208,9 @@ const Auth = {
             Utils.showToast('Signed In', `Active as ${this.formatAddress(wallet)}`, 'success');
         }
 
-        this.closeLoginModal();
+        if (autoCloseModal) {
+            this.closeLoginModal();
+        }
         this.renderUI();
         window.dispatchEvent(new CustomEvent('auth:login', { detail: { wallet, loginType, guestId } }));
     },
@@ -257,20 +263,43 @@ const Auth = {
     // =========================================================================
 
     async createGuestAccount() {
-        const apiBase = (typeof getApiBase === 'function') ? getApiBase() : '';
-        const res = await fetch(`${apiBase}/api/auth/guest`, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({})
-        });
+        const btn = document.getElementById('btnCreateGuest');
+        if (btn) btn.disabled = true;
+        try {
+            const apiBase = (typeof getApiBase === 'function') ? getApiBase() : '';
+            const res = await fetch(`${apiBase}/api/auth/guest`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({})
+            });
 
-        const data = await res.json();
-        if (!res.ok || !data.success) {
-            throw new Error(data.error || 'Could not generate Guest ID.');
+            const data = await res.json();
+            if (!res.ok || !data.success) {
+                throw new Error(data.error || 'Could not generate Guest ID.');
+            }
+
+            // Save session without auto-closing modal so user can view/copy their Guest ID card
+            this.saveSession(data.token, data.wallet, 'guest', data.guestId, data.expiresIn, false);
+
+            // Populate and reveal Guest ID card
+            const createSec = document.getElementById('guestCreateSection');
+            const createdCard = document.getElementById('guestCreatedCard');
+            const disp = document.getElementById('newGuestIdDisplay');
+            if (createSec) createSec.style.display = 'none';
+            if (createdCard) createdCard.style.display = 'block';
+            if (disp) disp.textContent = data.guestId;
+
+            return data;
+        } catch (err) {
+            console.error('Guest creation error:', err);
+            if (typeof Utils !== 'undefined' && Utils.showToast) {
+                Utils.showToast('Error', err.message || 'Failed to create guest account', 'error');
+            } else {
+                alert(err.message);
+            }
+        } finally {
+            if (btn) btn.disabled = false;
         }
-
-        this.saveSession(data.token, data.wallet, 'guest', data.guestId, data.expiresIn);
-        return data;
     },
 
     loginAsGuest() {

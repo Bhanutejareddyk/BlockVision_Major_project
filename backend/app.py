@@ -46,6 +46,11 @@ def add_cors_headers(response):
     response.headers['Access-Control-Allow-Origin'] = '*'
     response.headers['Access-Control-Allow-Headers'] = 'Content-Type, Authorization'
     response.headers['Access-Control-Allow-Methods'] = 'GET, POST, PUT, DELETE, OPTIONS'
+    # Security Headers
+    response.headers['X-Content-Type-Options'] = 'nosniff'
+    response.headers['X-Frame-Options'] = 'SAMEORIGIN'
+    response.headers['Referrer-Policy'] = 'strict-origin-when-cross-origin'
+    response.headers['X-XSS-Protection'] = '1; mode=block'
     return response
 
 @app.route('/api/<path:path>', methods=['OPTIONS'])
@@ -201,6 +206,7 @@ def health_check():
     """Health check endpoint"""
     return jsonify({
         'status': 'healthy',
+        'service': 'BlockVision 2.0',
         'message': 'Blockchain Image Verification System is running',
         'contract_address': Config.CONTRACT_ADDRESS or 'Not deployed'
     }), 200
@@ -257,10 +263,27 @@ def manual_cleanup():
         return jsonify({'error': str(e)}), 500
 
 
+def find_available_port(preferred_port=5000, max_attempts=20):
+    """Find an available port starting from preferred_port to prevent WinError 10048"""
+    import socket
+    for p in range(preferred_port, preferred_port + max_attempts):
+        with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
+            try:
+                s.bind(('0.0.0.0', p))
+                return p
+            except OSError:
+                continue
+    return preferred_port
+
+
 if __name__ == '__main__':
-    port = Config.FLASK_PORT
+    preferred_port = Config.FLASK_PORT
+    port = find_available_port(preferred_port)
+    if port != preferred_port:
+        print(f"\n[PORT NOTICE] Port {preferred_port} is in use by another process. Automatically using port {port}.")
     is_debug = Config.FLASK_ENV == 'development'
     print(f"Starting BlockVision Flask server on http://127.0.0.1:{port} (debug={is_debug})")
+    print(f"Open your browser at: http://127.0.0.1:{port}\n")
     app.run(
         host='0.0.0.0',
         port=port,

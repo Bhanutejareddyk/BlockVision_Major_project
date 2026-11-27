@@ -1,7 +1,11 @@
 import os
+import re
 from datetime import datetime
 from flask import Blueprint, request, jsonify, g
 from werkzeug.utils import secure_filename
+
+ETH_ADDR_REGEX = re.compile(r'^0x[a-fA-F0-9]{40}$')
+HASH_REGEX = re.compile(r'^[a-zA-Z0-9_-]{16,128}$')
 from utils.hashing import calculate_image_hash, calculate_dhash
 from utils.encryption import ImageEncryption
 from utils.image_handler import ImageHandler
@@ -48,9 +52,17 @@ def process_image_upload(file, encrypt_option=False):
     new_file_path = os.path.join(Config.UPLOAD_FOLDER, new_filename)
 
     if file_path != new_file_path:
-        if os.path.exists(new_file_path):
-            ImageHandler.cleanup_file(new_file_path)
-        os.rename(file_path, new_file_path)
+        try:
+            if os.path.exists(new_file_path):
+                ImageHandler.cleanup_file(new_file_path)
+            os.replace(file_path, new_file_path)
+        except Exception:
+            try:
+                import shutil
+                shutil.copy2(file_path, new_file_path)
+                ImageHandler.cleanup_file(file_path)
+            except Exception as e:
+                print(f"[UPLOAD FILE MOVE WARNING] {e}")
         file_path = new_file_path
         saved_name = new_filename
 
@@ -495,8 +507,8 @@ def revoke_image_endpoint():
         image_hash = data.get('imageHash') or data.get('image_hash', '')
         image_hash = image_hash.strip()
 
-        if not image_hash:
-            return jsonify({'success': False, 'error': 'imageHash is required'}), 400
+        if not image_hash or not HASH_REGEX.match(image_hash):
+            return jsonify({'success': False, 'error': 'Valid imageHash is required (alphanumeric string).'}), 400
 
         blockchain = get_blockchain()
         details = blockchain.get_image_details(image_hash)
@@ -546,11 +558,11 @@ def transfer_image_endpoint():
         image_hash = (data.get('imageHash') or data.get('image_hash') or '').strip()
         new_owner = (data.get('newOwner') or data.get('new_owner') or '').strip()
 
-        if not image_hash:
-            return jsonify({'success': False, 'error': 'imageHash is required'}), 400
+        if not image_hash or not HASH_REGEX.match(image_hash):
+            return jsonify({'success': False, 'error': 'Valid imageHash is required (alphanumeric string).'}), 400
 
-        if not new_owner or not new_owner.startswith('0x') or len(new_owner) != 42:
-            return jsonify({'success': False, 'error': 'Invalid newOwner address. Must start with 0x and be 42 characters.'}), 400
+        if not new_owner or not ETH_ADDR_REGEX.match(new_owner):
+            return jsonify({'success': False, 'error': 'Invalid newOwner address. Must be a valid 42-character Ethereum address (0x followed by 40 hex characters).'}), 400
 
         user_wallet = g.wallet_address
         blockchain = get_blockchain()
@@ -595,8 +607,8 @@ def check_duplicate():
     """Check if hash exists, whether revoked, owner, and whether near-duplicates exist"""
     try:
         image_hash = request.args.get('hash', '').strip()
-        if not image_hash:
-            return jsonify({'error': 'hash query parameter is required'}), 400
+        if not image_hash or not HASH_REGEX.match(image_hash):
+            return jsonify({'error': 'Valid hash query parameter is required (alphanumeric string)'}), 400
 
         blockchain = get_blockchain()
         details = blockchain.get_image_details(image_hash)

@@ -1,8 +1,12 @@
 import os
+import re
 import time
 import secrets
 from flask import Blueprint, request, jsonify, g
 from eth_account import Account
+
+ETH_ADDR_REGEX = re.compile(r'^0x[a-fA-F0-9]{40}$')
+GUEST_ID_REGEX = re.compile(r'^GUEST-[A-Z0-9]{6}$')
 from utils.auth import (
     generate_nonce,
     get_expected_message,
@@ -57,6 +61,12 @@ def guest_login():
                 'error': 'Guest ID is required.'
             }), 400
 
+        if not GUEST_ID_REGEX.match(guest_id):
+            return jsonify({
+                'success': False,
+                'error': 'Invalid Guest ID format. Expected format: GUEST-XXXXXX (e.g. GUEST-7MNY4P).'
+            }), 400
+
         wallet_addr = get_guest_wallet(guest_id)
         if not wallet_addr:
             return jsonify({
@@ -93,8 +103,8 @@ def auth_nonce_endpoint():
     try:
         data = request.get_json(silent=True) or {}
         wallet_address = data.get('walletAddress', '').strip()
-        if not wallet_address:
-            return jsonify({'success': False, 'error': 'walletAddress is required'}), 400
+        if not wallet_address or not ETH_ADDR_REGEX.match(wallet_address):
+            return jsonify({'success': False, 'error': 'Valid 42-character Ethereum address (0x followed by 40 hex characters) is required'}), 400
 
         nonce = generate_nonce(wallet_address)
         message = get_expected_message(wallet_address, nonce)
@@ -116,8 +126,8 @@ def wallet_login_endpoint():
         data = request.get_json(silent=True) or {}
         wallet_address = (data.get('wallet_address') or data.get('walletAddress') or '').strip()
 
-        if not wallet_address or not wallet_address.startswith('0x') or len(wallet_address) != 42:
-            return jsonify({'success': False, 'error': 'Valid 42-character Ethereum address (0x...) is required'}), 400
+        if not wallet_address or not ETH_ADDR_REGEX.match(wallet_address):
+            return jsonify({'success': False, 'error': 'Valid 42-character Ethereum address (0x followed by 40 hex characters) is required'}), 400
 
         token = create_session_token(wallet_address, login_type="metamask")
         return jsonify({
@@ -143,6 +153,9 @@ def auth_login_endpoint():
 
         if not wallet_address or not nonce or not signature:
             return jsonify({'success': False, 'error': 'walletAddress, nonce, and signature are required'}), 400
+
+        if not ETH_ADDR_REGEX.match(wallet_address):
+            return jsonify({'success': False, 'error': 'Valid 42-character Ethereum address (0x...) is required'}), 400
 
         if not verify_signature(wallet_address, nonce, signature):
             return jsonify({'success': False, 'error': 'Invalid signature or expired nonce. Please try again.'}), 401
