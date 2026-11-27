@@ -40,6 +40,13 @@ document.addEventListener('DOMContentLoaded', async () => {
     // Event Listeners
     refreshHistoryBtn.addEventListener('click', () => loadHistory());
     searchInput.addEventListener('input', handleSearch);
+    searchInput.addEventListener('search', handleSearch);
+    searchInput.addEventListener('keydown', (e) => {
+        if (e.key === 'Escape') {
+            searchInput.value = '';
+            applyFilter();
+        }
+    });
     filterButtons.forEach(btn => {
         btn.addEventListener('click', () => handleFilter(btn.dataset.filter));
     });
@@ -249,14 +256,27 @@ document.addEventListener('DOMContentLoaded', async () => {
             filtered = filtered.sort((a, b) => b.timestamp - a.timestamp).slice(0, 20);
         }
         
-        // Apply search
+        // Apply search across multiple fields (hash, filename, owner, CID, status, date)
         const searchTerm = searchInput.value.toLowerCase().trim();
         if (searchTerm) {
-            filtered = filtered.filter(img => 
-                (img.image_hash && img.image_hash.toLowerCase().includes(searchTerm)) ||
-                (img.filename && img.filename.toLowerCase().includes(searchTerm)) ||
-                (img.owner && img.owner.toLowerCase().includes(searchTerm))
-            );
+            filtered = filtered.filter(img => {
+                const dateStr = img.timestamp ? (typeof Utils !== 'undefined' && Utils.formatDate ? Utils.formatDate(img.timestamp) : new Date(img.timestamp * 1000).toLocaleString()).toLowerCase() : '';
+                const regDateStr = (img.registration_date || '').toLowerCase();
+                const statusStr = (img.status || (img.isRevoked ? 'revoked' : 'active')).toLowerCase();
+                const cidStr = (img.ipfsCID || img.ipfs_cid || '').toLowerCase();
+                const txStr = (img.transaction_hash || img.tx_hash || '').toLowerCase();
+
+                return (
+                    (img.image_hash && img.image_hash.toLowerCase().includes(searchTerm)) ||
+                    (img.filename && img.filename.toLowerCase().includes(searchTerm)) ||
+                    (img.owner && img.owner.toLowerCase().includes(searchTerm)) ||
+                    cidStr.includes(searchTerm) ||
+                    txStr.includes(searchTerm) ||
+                    statusStr.includes(searchTerm) ||
+                    dateStr.includes(searchTerm) ||
+                    regDateStr.includes(searchTerm)
+                );
+            });
         }
         
         filteredImages = filtered;
@@ -276,8 +296,12 @@ document.addEventListener('DOMContentLoaded', async () => {
         const pageImages = filteredImages.slice(start, end);
         
         if (pageImages.length === 0) {
+            const searchTerm = searchInput.value.trim();
             let emptyMsg = 'No images found';
-            if (currentFilter === 'mine') {
+            if (searchTerm) {
+                const escapedTerm = searchTerm.replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+                emptyMsg = `No images matching "<strong>${escapedTerm}</strong>". <button type="button" class="btn btn-secondary" onclick="document.getElementById('searchInput').value=''; document.getElementById('searchInput').dispatchEvent(new Event('input'));" style="margin-left: 8px; padding: 4px 10px; font-size: 12px; cursor: pointer; display: inline-block;">Clear Search</button>`;
+            } else if (currentFilter === 'mine') {
                 const loginType = (typeof Auth !== 'undefined') ? Auth.getLoginType() : '';
                 const guestId = (typeof Auth !== 'undefined' && typeof Auth.getGuestId === 'function') ? Auth.getGuestId() : (localStorage.getItem('blockvision_guest_id') || '');
                 if (loginType === 'guest' && guestId) {

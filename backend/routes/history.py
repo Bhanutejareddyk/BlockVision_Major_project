@@ -77,6 +77,19 @@ def get_my_images():
         # Sort newest first
         images.sort(key=lambda x: x.get('timestamp', 0), reverse=True)
 
+        # Optional search query filter
+        q = (request.args.get('q') or request.args.get('search') or '').strip().lower()
+        if q:
+            images = [
+                img for img in images
+                if q in img.get('image_hash', '').lower()
+                or q in img.get('filename', '').lower()
+                or q in img.get('owner', '').lower()
+                or q in img.get('ipfsCID', '').lower()
+                or q in img.get('status', '').lower()
+                or q in img.get('registration_date', '').lower()
+            ]
+
         return jsonify({
             'success': True,
             'wallet': user_address,
@@ -144,6 +157,19 @@ def get_user_history(address):
                     'isRevoked': is_rev,
                     'status': 'Revoked' if is_rev else 'Active'
                 })
+
+        # Optional search query filter
+        q = (request.args.get('q') or request.args.get('search') or '').strip().lower()
+        if q:
+            images = [
+                img for img in images
+                if q in img.get('image_hash', '').lower()
+                or q in img.get('filename', '').lower()
+                or q in img.get('owner', '').lower()
+                or q in img.get('ipfsCID', '').lower()
+                or q in img.get('status', '').lower()
+                or q in img.get('registration_date', '').lower()
+            ]
 
         return jsonify({
             'success': True,
