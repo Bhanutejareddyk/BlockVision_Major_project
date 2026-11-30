@@ -204,7 +204,15 @@ document.addEventListener('DOMContentLoaded', () => {
             } else {
                 // Upload image
                 await uploadImage();
-                // Await upload response, verify success, and then automatically register on blockchain
+
+                // If this image is ALREADY registered, show the existing record card immediately without duplicate error!
+                if (uploadedData && uploadedData.already_registered) {
+                    progressBar.style.display = 'none';
+                    displayAlreadyRegistered(uploadedData.existing_record || uploadedData);
+                    return;
+                }
+
+                // Genuinely new image: proceed to register on blockchain
                 if (uploadedData && uploadedData.success && uploadedData.image_hash) {
                     if (uploadBtn.querySelector('span')) {
                         uploadBtn.querySelector('span').textContent = 'Registering on Blockchain...';
@@ -214,7 +222,11 @@ document.addEventListener('DOMContentLoaded', () => {
             }
         } catch (err) {
             console.error('Upload click handler caught error:', err);
-            Utils.showToast('Upload Error', err.message || 'An error occurred during upload', 'error');
+            if (err.data && (err.data.already_registered || err.message === 'Image already registered')) {
+                displayAlreadyRegistered(err.data.existing_record || err.data || uploadedData);
+            } else {
+                Utils.showToast('Upload Error', err.message || 'An error occurred during upload', 'error');
+            }
         } finally {
             // Button must NEVER stay frozen!
             uploadBtn.disabled = false;
@@ -229,6 +241,22 @@ document.addEventListener('DOMContentLoaded', () => {
         if (e && typeof e.preventDefault === 'function') e.preventDefault();
         console.log("Register button clicked");
         if (!uploadedData) return;
+
+        // Prevent duplicate action if already completed
+        if (uploadedData.transaction_hash && uploadedData.success && !uploadedData.already_registered) {
+            displayResult(uploadedData);
+            return;
+        }
+
+        if (uploadedData.already_registered) {
+            displayAlreadyRegistered(uploadedData.existing_record || uploadedData);
+            return;
+        }
+
+        if (uploadedData.isRegistering) {
+            console.log("Registration in progress, ignoring extra click");
+            return;
+        }
         
         if (typeof Auth !== 'undefined' && !Auth.isLoggedIn()) {
             Utils.showToast('Sign In Required', 'Please sign in or continue as guest to register on blockchain.', 'info');
@@ -246,7 +274,11 @@ document.addEventListener('DOMContentLoaded', () => {
             await registerOnBlockchain();
         } catch (err) {
             console.error('Registration handler error:', err);
-            Utils.showToast('Registration Error', err.message || 'Failed to register on blockchain', 'error');
+            if (err.status === 409 || (err.data && (err.data.already_registered || err.message === 'Image already registered')) || (err.message && err.message.includes('already registered'))) {
+                displayAlreadyRegistered((err.data && (err.data.existing_record || err.data)) || uploadedData);
+            } else {
+                Utils.showToast('Registration Error', err.message || 'Failed to register on blockchain', 'error');
+            }
         } finally {
             registerBtn.disabled = false;
             if (registerBtn.querySelector('span')) {
@@ -452,6 +484,26 @@ document.addEventListener('DOMContentLoaded', () => {
             console.warn("No uploadedData to register");
             return;
         }
+
+        // Prevent redundant requests if already registered or confirmed
+        if (uploadedData.transaction_hash && uploadedData.success && !uploadedData.already_registered) {
+            displayResult(uploadedData);
+            return;
+        }
+        if (uploadedData.already_registered) {
+            progressBar.style.display = 'none';
+            displayAlreadyRegistered(uploadedData.existing_record || uploadedData);
+            return;
+        }
+        if (uploadedData.isRegistering) {
+            console.log("Registration already in progress");
+            return;
+        }
+
+        uploadedData.isRegistering = true;
+        registerBtn.disabled = true;
+        uploadBtn.disabled = true;
+
         console.log("Starting registerOnBlockchain for hash:", uploadedData.image_hash);
         try {
             progressBar.style.display = 'block';
@@ -468,9 +520,17 @@ document.addEventListener('DOMContentLoaded', () => {
                     console.log("401 during registration, opening login modal...");
                     Auth.openLoginModal();
                     throw new Error('Authentication expired. Please sign in again.');
-                } else {
-                    throw err;
                 }
+                
+                // Handle 409 Image already registered gracefully without showing scary failure!
+                if (err.status === 409 || (err.data && err.data.already_registered) || (err.message && err.message.includes('already registered'))) {
+                    console.log("Detected 409 already registered response:", err.data);
+                    progressBar.style.display = 'none';
+                    const recordData = (err.data && (err.data.existing_record || err.data)) || uploadedData;
+                    displayAlreadyRegistered(recordData);
+                    return;
+                }
+                throw err;
             }
 
             console.log("Blockchain register response:", result);
@@ -499,7 +559,10 @@ document.addEventListener('DOMContentLoaded', () => {
                     displayResult(fullData);
                     progressBar.style.display = 'none';
                     progressFill.style.width = '0%';
-                }, 500);
+                }, 400);
+            } else if (result && result.already_registered) {
+                progressBar.style.display = 'none';
+                displayAlreadyRegistered(result.existing_record || result);
             } else {
                 throw new Error(result?.error || 'Blockchain registration failed');
             }
@@ -511,6 +574,10 @@ document.addEventListener('DOMContentLoaded', () => {
             registerBtn.style.display = 'flex';
             registerBtn.disabled = false;
             throw error;
+        } finally {
+            if (uploadedData) uploadedData.isRegistering = false;
+            registerBtn.disabled = false;
+            uploadBtn.disabled = false;
         }
     }
 
@@ -714,6 +781,147 @@ document.addEventListener('DOMContentLoaded', () => {
         resultCard.scrollIntoView({ behavior: 'smooth' });
     }
 
+    // Display already registered card (Case B: graceful duplicate handling)
+    function displayAlreadyRegistered(record) {
+        if (!record) return;
+        resultTitle.textContent = 'Already Registered';
+        resultTitle.style.color = 'var(--text-color)';
+
+        const ownerAddr = record.owner || (record.existing_record && record.existing_record.owner) || '';
+        const shortOwner = (ownerAddr && ownerAddr.startsWith('0x')) ? `${ownerAddr.slice(0, 6)}...${ownerAddr.slice(-4)}` : ownerAddr;
+        
+        resultMessage.innerHTML = `<span style="color: #ff9500; font-weight: 600;">This photo is already registered on the blockchain.</span> Record belongs to ${shortOwner ? `<span style="font-family: monospace;">${shortOwner}</span>` : 'registered owner'}.`;
+
+        resultIcon.innerHTML = `
+            <svg viewBox="0 0 24 24" fill="none" stroke="#ff9500" stroke-width="2">
+                <circle cx="12" cy="12" r="10"/>
+                <line x1="12" y1="8" x2="12" y2="12"/>
+                <line x1="12" y1="16" x2="12.01" y2="16"/>
+            </svg>
+        `;
+        resultIcon.classList.remove('error');
+        resultIcon.classList.remove('success');
+
+        const apiBase = (typeof getApiBase === 'function') ? getApiBase() : (typeof API_BASE !== 'undefined' ? API_BASE : '');
+        const hash = record.image_hash || record.imageHash;
+        const cid = record.ipfsCID || record.ipfs_cid || (record.existing_record && record.existing_record.ipfsCID) || '';
+        const origUrl = cid ? `https://gateway.pinata.cloud/ipfs/${cid}` : `${apiBase}/api/image/${encodeURIComponent(hash)}`;
+        const wmUrl = `${apiBase}/api/watermark/${encodeURIComponent(hash)}`;
+
+        const previewHtml = `
+            <div class="watermark-preview-banner" style="margin-bottom: 20px; background: rgba(255, 149, 0, 0.06); border: 1px solid rgba(255, 149, 0, 0.25); border-radius: 16px; padding: 16px;">
+                <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 12px;">
+                    <span style="font-weight: 600; font-size: 14px; color: var(--text-color); display: flex; align-items: center; gap: 8px;">
+                        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#ff9500" stroke-width="2"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
+                        Existing Blockchain Record Found
+                    </span>
+                    <span class="status-badge" style="background: rgba(255, 149, 0, 0.15); color: #ff9500; font-size: 11px; padding: 2px 8px; border-radius: 6px; font-weight: 600;">Duplicate Prevented</span>
+                </div>
+                <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 14px;">
+                    <div>
+                        <div style="font-size: 12px; color: var(--text-muted); margin-bottom: 6px;">Original Photo</div>
+                        <div style="width: 100%; height: 160px; border-radius: 10px; overflow: hidden; background: #0c1017; border: 1px solid var(--border-color); display: flex; align-items: center; justify-content: center;">
+                            <img src="${origUrl}" alt="Original" style="width: 100%; height: 100%; object-fit: contain;" onerror="this.onerror=null; this.src='${apiBase}/api/image/${encodeURIComponent(hash)}';" />
+                        </div>
+                    </div>
+                    <div>
+                        <div style="font-size: 12px; color: var(--primary); font-weight: 600; margin-bottom: 6px; display: flex; align-items: center; gap: 4px;">
+                            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
+                            Watermarked Copy
+                        </div>
+                        <div style="width: 100%; height: 160px; border-radius: 10px; overflow: hidden; background: #0c1017; border: 1px solid rgba(0,113,227,0.35); display: flex; align-items: center; justify-content: center;">
+                            <img src="${wmUrl}" alt="Watermarked Copy" style="width: 100%; height: 100%; object-fit: contain;" onerror="this.onerror=null; this.src='${apiBase}/api/watermark/${encodeURIComponent(hash)}';" />
+                        </div>
+                    </div>
+                </div>
+            </div>
+        `;
+
+        const txHash = record.transaction_hash || (record.existing_record && record.existing_record.transaction_hash) || '';
+        const bHash = record.block_hash || record.blockHash || (record.existing_record && record.existing_record.block_hash) || '';
+
+        const details = [
+            { label: 'Image Hash', value: hash, class: 'hash' },
+            { label: 'Filename', value: record.filename || record.fileName || (record.existing_record && record.existing_record.filename) || 'asset.png' },
+            { 
+                label: 'Registered Owner', 
+                value: ownerAddr 
+                    ? `<a href="https://sepolia.etherscan.io/address/${ownerAddr}" target="_blank" rel="noopener noreferrer" style="color: var(--primary); text-decoration: underline; font-family: monospace;">${ownerAddr}</a>` 
+                    : 'N/A'
+            },
+            { label: 'Registration Date', value: record.timestamp ? (new Date(record.timestamp).toLocaleString()) : 'Confirmed' },
+            { label: 'Status', value: '<span style="color: #34c759; font-weight: 600;">Active & Verified</span>' }
+        ];
+
+        if (txHash) {
+            details.push({
+                label: 'Transaction Hash',
+                value: txHash.startsWith('0x') ? `<a href="https://sepolia.etherscan.io/tx/${txHash}" target="_blank" rel="noopener noreferrer" style="color: var(--primary); text-decoration: underline;">${txHash}</a>` : txHash,
+                class: 'hash'
+            });
+        }
+
+        if (bHash) {
+            details.push({
+                label: 'Block Hash',
+                value: bHash,
+                class: 'hash'
+            });
+        }
+
+        if (cid) {
+            details.push({
+                label: 'IPFS Storage',
+                value: `<a href="https://gateway.pinata.cloud/ipfs/${cid}" target="_blank" rel="noopener noreferrer" style="color: var(--primary); font-family: monospace; text-decoration: underline;">${cid}</a>`
+            });
+        }
+
+        resultDetails.innerHTML = previewHtml + details.map(detail => `
+            <div class="detail-item">
+                <span class="detail-label">${detail.label}</span>
+                <span class="detail-value ${detail.class || ''}">${detail.value}</span>
+            </div>
+        `).join('');
+
+        if (downloadCertificate) {
+            downloadCertificate.style.display = 'inline-flex';
+            downloadCertificate.onclick = () => {
+                if (typeof CertificateGenerator !== 'undefined') {
+                    CertificateGenerator.downloadPDF(record);
+                } else {
+                    window.open(`${apiBase}/api/certificate/${hash}`, '_blank');
+                }
+            };
+        }
+        if (printCertificate) printCertificate.style.display = 'inline-flex';
+        
+        const downloadWatermarkedBtn = document.getElementById('downloadWatermarkedCopyBtn');
+        if (downloadWatermarkedBtn) {
+            downloadWatermarkedBtn.style.display = 'inline-flex';
+            downloadWatermarkedBtn.onclick = () => {
+                if (typeof window.downloadWatermarkedCopy === 'function') {
+                    window.downloadWatermarkedCopy(hash, record.filename);
+                }
+            };
+        }
+
+        let historyBtn = document.getElementById('duplicateViewHistoryBtn');
+        if (!historyBtn) {
+            historyBtn = document.createElement('a');
+            historyBtn.id = 'duplicateViewHistoryBtn';
+            historyBtn.href = '/history';
+            historyBtn.className = 'btn btn-primary';
+            historyBtn.textContent = 'View in History';
+            historyBtn.style.textDecoration = 'none';
+            resultCard.querySelector('.result-actions').prepend(historyBtn);
+        }
+
+        Utils.showToast('Already Registered', 'This image is already permanently recorded on the blockchain.', 'info');
+
+        resultCard.style.display = 'block';
+        resultCard.scrollIntoView({ behavior: 'smooth' });
+    }
+
     // Display batch results
     function displayBatchResult(upResult, regResult) {
         resultTitle.textContent = 'Batch Registration Complete!';
@@ -802,6 +1010,147 @@ document.addEventListener('DOMContentLoaded', () => {
             historyBtn.style.textDecoration = 'none';
             resultCard.querySelector('.result-actions').prepend(historyBtn);
         }
+
+        resultCard.style.display = 'block';
+        resultCard.scrollIntoView({ behavior: 'smooth' });
+    }
+
+    // Display already registered card (Case B: graceful duplicate handling)
+    function displayAlreadyRegistered(record) {
+        if (!record) return;
+        resultTitle.textContent = 'Already Registered';
+        resultTitle.style.color = 'var(--text-color)';
+
+        const ownerAddr = record.owner || (record.existing_record && record.existing_record.owner) || '';
+        const shortOwner = (ownerAddr && ownerAddr.startsWith('0x')) ? `${ownerAddr.slice(0, 6)}...${ownerAddr.slice(-4)}` : ownerAddr;
+        
+        resultMessage.innerHTML = `<span style="color: #ff9500; font-weight: 600;">This photo is already registered on the blockchain.</span> Record belongs to ${shortOwner ? `<span style="font-family: monospace;">${shortOwner}</span>` : 'registered owner'}.`;
+
+        resultIcon.innerHTML = `
+            <svg viewBox="0 0 24 24" fill="none" stroke="#ff9500" stroke-width="2">
+                <circle cx="12" cy="12" r="10"/>
+                <line x1="12" y1="8" x2="12" y2="12"/>
+                <line x1="12" y1="16" x2="12.01" y2="16"/>
+            </svg>
+        `;
+        resultIcon.classList.remove('error');
+        resultIcon.classList.remove('success');
+
+        const apiBase = (typeof getApiBase === 'function') ? getApiBase() : (typeof API_BASE !== 'undefined' ? API_BASE : '');
+        const hash = record.image_hash || record.imageHash;
+        const cid = record.ipfsCID || record.ipfs_cid || (record.existing_record && record.existing_record.ipfsCID) || '';
+        const origUrl = cid ? `https://gateway.pinata.cloud/ipfs/${cid}` : `${apiBase}/api/image/${encodeURIComponent(hash)}`;
+        const wmUrl = `${apiBase}/api/watermark/${encodeURIComponent(hash)}`;
+
+        const previewHtml = `
+            <div class="watermark-preview-banner" style="margin-bottom: 20px; background: rgba(255, 149, 0, 0.06); border: 1px solid rgba(255, 149, 0, 0.25); border-radius: 16px; padding: 16px;">
+                <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 12px;">
+                    <span style="font-weight: 600; font-size: 14px; color: var(--text-color); display: flex; align-items: center; gap: 8px;">
+                        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#ff9500" stroke-width="2"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
+                        Existing Blockchain Record Found
+                    </span>
+                    <span class="status-badge" style="background: rgba(255, 149, 0, 0.15); color: #ff9500; font-size: 11px; padding: 2px 8px; border-radius: 6px; font-weight: 600;">Duplicate Prevented</span>
+                </div>
+                <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 14px;">
+                    <div>
+                        <div style="font-size: 12px; color: var(--text-muted); margin-bottom: 6px;">Original Photo</div>
+                        <div style="width: 100%; height: 160px; border-radius: 10px; overflow: hidden; background: #0c1017; border: 1px solid var(--border-color); display: flex; align-items: center; justify-content: center;">
+                            <img src="${origUrl}" alt="Original" style="width: 100%; height: 100%; object-fit: contain;" onerror="this.onerror=null; this.src='${apiBase}/api/image/${encodeURIComponent(hash)}';" />
+                        </div>
+                    </div>
+                    <div>
+                        <div style="font-size: 12px; color: var(--primary); font-weight: 600; margin-bottom: 6px; display: flex; align-items: center; gap: 4px;">
+                            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
+                            Watermarked Copy
+                        </div>
+                        <div style="width: 100%; height: 160px; border-radius: 10px; overflow: hidden; background: #0c1017; border: 1px solid rgba(0,113,227,0.35); display: flex; align-items: center; justify-content: center;">
+                            <img src="${wmUrl}" alt="Watermarked Copy" style="width: 100%; height: 100%; object-fit: contain;" onerror="this.onerror=null; this.src='${apiBase}/api/watermark/${encodeURIComponent(hash)}';" />
+                        </div>
+                    </div>
+                </div>
+            </div>
+        `;
+
+        const txHash = record.transaction_hash || (record.existing_record && record.existing_record.transaction_hash) || '';
+        const bHash = record.block_hash || record.blockHash || (record.existing_record && record.existing_record.block_hash) || '';
+
+        const details = [
+            { label: 'Image Hash', value: hash, class: 'hash' },
+            { label: 'Filename', value: record.filename || record.fileName || (record.existing_record && record.existing_record.filename) || 'asset.png' },
+            { 
+                label: 'Registered Owner', 
+                value: ownerAddr 
+                    ? `<a href="https://sepolia.etherscan.io/address/${ownerAddr}" target="_blank" rel="noopener noreferrer" style="color: var(--primary); text-decoration: underline; font-family: monospace;">${ownerAddr}</a>` 
+                    : 'N/A'
+            },
+            { label: 'Registration Date', value: record.timestamp ? (new Date(record.timestamp).toLocaleString()) : 'Confirmed' },
+            { label: 'Status', value: '<span style="color: #34c759; font-weight: 600;">Active & Verified</span>' }
+        ];
+
+        if (txHash) {
+            details.push({
+                label: 'Transaction Hash',
+                value: txHash.startsWith('0x') ? `<a href="https://sepolia.etherscan.io/tx/${txHash}" target="_blank" rel="noopener noreferrer" style="color: var(--primary); text-decoration: underline;">${txHash}</a>` : txHash,
+                class: 'hash'
+            });
+        }
+
+        if (bHash) {
+            details.push({
+                label: 'Block Hash',
+                value: bHash,
+                class: 'hash'
+            });
+        }
+
+        if (cid) {
+            details.push({
+                label: 'IPFS Storage',
+                value: `<a href="https://gateway.pinata.cloud/ipfs/${cid}" target="_blank" rel="noopener noreferrer" style="color: var(--primary); font-family: monospace; text-decoration: underline;">${cid}</a>`
+            });
+        }
+
+        resultDetails.innerHTML = previewHtml + details.map(detail => `
+            <div class="detail-item">
+                <span class="detail-label">${detail.label}</span>
+                <span class="detail-value ${detail.class || ''}">${detail.value}</span>
+            </div>
+        `).join('');
+
+        if (downloadCertificate) {
+            downloadCertificate.style.display = 'inline-flex';
+            downloadCertificate.onclick = () => {
+                if (typeof CertificateGenerator !== 'undefined') {
+                    CertificateGenerator.downloadPDF(record);
+                } else {
+                    window.open(`${apiBase}/api/certificate/${hash}`, '_blank');
+                }
+            };
+        }
+        if (printCertificate) printCertificate.style.display = 'inline-flex';
+        
+        const downloadWatermarkedBtn = document.getElementById('downloadWatermarkedCopyBtn');
+        if (downloadWatermarkedBtn) {
+            downloadWatermarkedBtn.style.display = 'inline-flex';
+            downloadWatermarkedBtn.onclick = () => {
+                if (typeof window.downloadWatermarkedCopy === 'function') {
+                    window.downloadWatermarkedCopy(hash, record.filename);
+                }
+            };
+        }
+
+        let historyBtn = document.getElementById('duplicateViewHistoryBtn');
+        if (!historyBtn) {
+            historyBtn = document.createElement('a');
+            historyBtn.id = 'duplicateViewHistoryBtn';
+            historyBtn.href = '/history';
+            historyBtn.className = 'btn btn-primary';
+            historyBtn.textContent = 'View in History';
+            historyBtn.style.textDecoration = 'none';
+            resultCard.querySelector('.result-actions').prepend(historyBtn);
+        }
+
+        Utils.showToast('Already Registered', 'This image is already permanently recorded on the blockchain.', 'info');
 
         resultCard.style.display = 'block';
         resultCard.scrollIntoView({ behavior: 'smooth' });

@@ -94,6 +94,32 @@ def process_image_upload(file, encrypt_option=False):
 
     # Scan for near duplicates (Hamming distance <= 10)
     blockchain = get_blockchain()
+    exact_details = blockchain.get_image_details(image_hash)
+    if not exact_details.get('exists'):
+        try:
+            from utils.local_ledger import LocalLedger
+            loc_det = LocalLedger().get_image_details(image_hash)
+            if loc_det.get('exists'):
+                exact_details = loc_det
+        except Exception:
+            pass
+
+    is_already_registered = False
+    existing_record = None
+    if exact_details.get('exists') and not exact_details.get('isRevoked', False):
+        is_already_registered = True
+        existing_record = {
+            'image_hash': image_hash,
+            'filename': exact_details.get('filename') or exact_details.get('file_name') or original_filename,
+            'owner': exact_details.get('owner') or 'Unknown',
+            'timestamp': exact_details.get('timestamp') or datetime.now().isoformat(),
+            'ipfsCID': exact_details.get('ipfsCID') or exact_details.get('ipfs_cid') or ipfs_cid,
+            'transaction_hash': exact_details.get('transaction_hash') or exact_details.get('tx_hash') or '',
+            'block_hash': exact_details.get('block_hash') or exact_details.get('blockHash') or '',
+            'block_number': exact_details.get('block_number') or 1,
+            'isRevoked': False
+        }
+
     near_duplicates = scan_stored_images_for_near_duplicates(
         perceptual_hash,
         exclude_sha256=image_hash,
@@ -113,8 +139,12 @@ def process_image_upload(file, encrypt_option=False):
         'ipfsUrl': get_ipfs_url(ipfs_cid) if ipfs_cid else "",
         'timestamp': datetime.now().isoformat(),
         'encrypted': encrypt_option,
-        'message': 'Image uploaded successfully. Ready for blockchain registration.'
+        'already_registered': is_already_registered,
+        'message': 'This image is already registered on the blockchain.' if is_already_registered else 'Image uploaded successfully. Ready for blockchain registration.'
     }
+
+    if is_already_registered:
+        response_data['existing_record'] = existing_record
 
     if near_duplicates:
         top = near_duplicates[0]
@@ -338,9 +368,14 @@ def register_on_blockchain():
             if not details.get('isRevoked', False):
                 return jsonify({
                     'error': 'Image already registered',
+                    'already_registered': True,
                     'image_hash': image_hash,
+                    'filename': details.get('filename') or details.get('file_name') or filename,
                     'owner': details.get('owner'),
                     'timestamp': details.get('timestamp'),
+                    'block_hash': details.get('block_hash') or details.get('blockHash') or '',
+                    'block_number': details.get('block_number') or 1,
+                    'transaction_hash': details.get('transaction_hash') or details.get('tx_hash') or '',
                     'ipfsCID': details.get('ipfsCID') or details.get('ipfs_cid', '')
                 }), 409
             else:
@@ -456,9 +491,14 @@ def upload_and_register():
             if not details.get('isRevoked', False):
                 return jsonify({
                     'error': 'Image already registered',
+                    'already_registered': True,
                     'image_hash': image_hash,
+                    'filename': details.get('filename') or details.get('file_name') or filename,
                     'owner': details.get('owner'),
                     'timestamp': details.get('timestamp'),
+                    'block_hash': details.get('block_hash') or details.get('blockHash') or '',
+                    'block_number': details.get('block_number') or 1,
+                    'transaction_hash': details.get('transaction_hash') or details.get('tx_hash') or '',
                     'ipfsCID': details.get('ipfsCID') or details.get('ipfs_cid', '')
                 }), 409
             else:
