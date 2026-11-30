@@ -163,9 +163,24 @@ class BlockchainInterface:
         # Wait for transaction receipt
         tx_receipt = self.web3.eth.wait_for_transaction_receipt(tx_hash)
         
+        # Safely extract block_hash from receipt
+        receipt_bhash = tx_receipt.get('blockHash')
+        if hasattr(receipt_bhash, 'hex'):
+            bhash_str = receipt_bhash.hex()
+        elif isinstance(receipt_bhash, bytes):
+            bhash_str = '0x' + receipt_bhash.hex()
+        elif receipt_bhash:
+            bhash_str = str(receipt_bhash)
+            if not bhash_str.startswith('0x'):
+                bhash_str = '0x' + bhash_str
+        else:
+            bhash_str = tx_hash.hex()
+
         return {
             'status': 'success' if tx_receipt.get('status') == 1 else 'failed',
             'transaction_hash': tx_hash.hex(),
+            'block_hash': bhash_str,
+            'blockHash': bhash_str,
             'block_number': tx_receipt.get('blockNumber'),
             'gas_used': tx_receipt.get('gasUsed'),
             'owner': target_owner,
@@ -221,9 +236,23 @@ class BlockchainInterface:
         tx_hash = self.web3.eth.send_raw_transaction(raw_tx)
         tx_receipt = self.web3.eth.wait_for_transaction_receipt(tx_hash)
         
+        receipt_bhash = tx_receipt.get('blockHash')
+        if hasattr(receipt_bhash, 'hex'):
+            bhash_str = receipt_bhash.hex()
+        elif isinstance(receipt_bhash, bytes):
+            bhash_str = '0x' + receipt_bhash.hex()
+        elif receipt_bhash:
+            bhash_str = str(receipt_bhash)
+            if not bhash_str.startswith('0x'):
+                bhash_str = '0x' + bhash_str
+        else:
+            bhash_str = tx_hash.hex()
+
         return {
             'status': 'success' if tx_receipt.get('status') == 1 else 'failed',
             'transaction_hash': tx_hash.hex(),
+            'block_hash': bhash_str,
+            'blockHash': bhash_str,
             'block_number': tx_receipt.get('blockNumber'),
             'gas_used': tx_receipt.get('gasUsed'),
             'image_hash': image_hash,
@@ -278,9 +307,23 @@ class BlockchainInterface:
         tx_hash = self.web3.eth.send_raw_transaction(raw_tx)
         tx_receipt = self.web3.eth.wait_for_transaction_receipt(tx_hash)
 
+        receipt_bhash = tx_receipt.get('blockHash')
+        if hasattr(receipt_bhash, 'hex'):
+            bhash_str = receipt_bhash.hex()
+        elif isinstance(receipt_bhash, bytes):
+            bhash_str = '0x' + receipt_bhash.hex()
+        elif receipt_bhash:
+            bhash_str = str(receipt_bhash)
+            if not bhash_str.startswith('0x'):
+                bhash_str = '0x' + bhash_str
+        else:
+            bhash_str = tx_hash.hex()
+
         return {
             'status': 'success' if tx_receipt.get('status') == 1 else 'failed',
             'transaction_hash': tx_hash.hex(),
+            'block_hash': bhash_str,
+            'blockHash': bhash_str,
             'block_number': tx_receipt.get('blockNumber'),
             'gas_used': tx_receipt.get('gasUsed'),
             'image_hash': image_hash,

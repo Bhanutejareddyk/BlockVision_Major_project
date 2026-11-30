@@ -7,7 +7,8 @@
     "timestamp": 1716940800,
     "prev_hash": "0000000000000000000000000000000000000000000000000000000000000000",
     "ipfs_cid": "QmXoypizjW3WknFiJnKLwHCnL72vedxjQkDDP1mXWo6uco",
-    "isRevoked": false
+    "isRevoked": false,
+    "block_hash": "171b9ccb75e9df2f7dd5a2d0d9d4266fcc2b6ec017faf8cccb5a300c0e62da59"
   },
   {
     "index": 1,
@@ -17,7 +18,8 @@
     "timestamp": 1717027200,
     "prev_hash": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
     "ipfs_cid": "QmZtmD2qt8fJpq3rBsowZ5ndLARFqHYuvx33b2W241QEB8",
-    "isRevoked": false
+    "isRevoked": false,
+    "block_hash": "b68cbe3803113a9de738254f3f6964ae25af20be5f718cad693aae6eb55801d6"
   },
   {
     "index": 2,
@@ -27,7 +29,8 @@
     "timestamp": 1717113600,
     "prev_hash": "4a5b6c7d8e9f0123456789abcdef0123456789abcdef0123456789abcdef0123",
     "ipfs_cid": "QmPZ9qBzLqtxuhgnVaD6bS8y7dG6qMvK2wR5qXpD5WzV9t",
-    "isRevoked": false
+    "isRevoked": false,
+    "block_hash": "f37d25e87eea67e0f4b763a1f60a802d26018b9ce3220dd6e9d677a2dd3982b2"
   },
   {
     "index": 3,
@@ -37,7 +40,8 @@
     "timestamp": 1717200000,
     "prev_hash": "b1c2d3e4f5a6b7c8d9e0f1a2b3c4d5e6f7a8b9c0d1e2f3a4b5c6d7e8f9a0b1c2",
     "ipfs_cid": "QmNrG6Vd7y8T1xL3sW4mK9zQ5pJ2vF8cM1bN4kX7tR6yU2",
-    "isRevoked": false
+    "isRevoked": false,
+    "block_hash": "a11518b18ca9395a5e1a1a2676306a4e36f557fb2e99d6e1241d27fe268e9d40"
   },
   {
     "index": 4,
@@ -47,7 +51,8 @@
     "timestamp": 1717286400,
     "prev_hash": "c2d3e4f5a6b7c8d9e0f1a2b3c4d5e6f7a8b9c0d1e2f3a4b5c6d7e8f9a0b1c2d3",
     "ipfs_cid": "QmS8y7dG6qMvK2wR5qXpD5WzV9tPZ9qBzLqtxuhgnVaD6b",
-    "isRevoked": false
+    "isRevoked": false,
+    "block_hash": "e7f9f3109869857d253b4c708944ee2ca7ec7784186d1e233199e2dce35d73f3"
   },
   {
     "index": 5,
@@ -57,7 +62,8 @@
     "timestamp": 1717372800,
     "prev_hash": "d3e4f5a6b7c8d9e0f1a2b3c4d5e6f7a8b9c0d1e2f3a4b5c6d7e8f9a0b1c2d3e4",
     "ipfs_cid": "QmW241QEB8ZtmD2qt8fJpq3rBsowZ5ndLARFqHYuvx33b2",
-    "isRevoked": false
+    "isRevoked": false,
+    "block_hash": "05088b0e0a284cc468b3af3e38261a01280bf8894522b650cc7cdce70e49601c"
   },
   {
     "index": 6,
@@ -67,7 +73,8 @@
     "timestamp": 1717459200,
     "prev_hash": "e4f5a6b7c8d9e0f1a2b3c4d5e6f7a8b9c0d1e2f3a4b5c6d7e8f9a0b1c2d3e4f5",
     "ipfs_cid": "QmK2wR5qXpD5WzV9tPZ9qBzLqtxuhgnVaD6bS8y7dG6qMv",
-    "isRevoked": false
+    "isRevoked": false,
+    "block_hash": "cb4352146e8610153338082a1364d78ebb67d5124e6ccbfeb419470abb04a82a"
   },
   {
     "index": 7,
@@ -77,7 +84,8 @@
     "timestamp": 1717545600,
     "prev_hash": "f5a6b7c8d9e0f1a2b3c4d5e6f7a8b9c0d1e2f3a4b5c6d7e8f9a0b1c2d3e4f5a6",
     "ipfs_cid": "Qmvx33b2W241QEB8ZtmD2qt8fJpq3rBsowZ5ndLARFqHYu",
-    "isRevoked": false
+    "isRevoked": false,
+    "block_hash": "011855d0a973595de08917cb2e26663415b46edc476026792c8196c911c88fe8"
   },
   {
     "index": 8,
@@ -87,7 +95,8 @@
     "timestamp": 1717632000,
     "prev_hash": "a6b7c8d9e0f1a2b3c4d5e6f7a8b9c0d1e2f3a4b5c6d7e8f9a0b1c2d3e4f5a6b7",
     "ipfs_cid": "QmXWo6ucoXoypizjW3WknFiJnKLwHCnL72vedxjQkDDP1m",
-    "isRevoked": false
+    "isRevoked": false,
+    "block_hash": "80f68456dbb4b96fa39eb03fb1914b7698ebb412f40520d0edfbe33da85136b3"
   },
   {
     "index": 9,
@@ -97,7 +106,8 @@
     "timestamp": 1717718400,
     "prev_hash": "b7c8d9e0f1a2b3c4d5e6f7a8b9c0d1e2f3a4b5c6d7e8f9a0b1c2d3e4f5a6b7c8",
     "ipfs_cid": "QmD5WzV9tPZ9qBzLqtxuhgnVaD6bS8y7dG6qMvK2wR5qXp",
-    "isRevoked": false
+    "isRevoked": false,
+    "block_hash": "fc15c44ce686e5779cc00590cdf63d50df8643f9874028b8da00b24b07c0b7d0"
   },
   {
     "index": 10,
@@ -107,7 +117,8 @@
     "timestamp": 1717804800,
     "prev_hash": "c8d9e0f1a2b3c4d5e6f7a8b9c0d1e2f3a4b5c6d7e8f9a0b1c2d3e4f5a6b7c8d9",
     "ipfs_cid": "QmBsowZ5ndLARFqHYuvx33b2W241QEB8ZtmD2qt8fJpq3r",
-    "isRevoked": false
+    "isRevoked": false,
+    "block_hash": "2d85bf20aa1bf2cc803fc351b54ed1fee338a8b2ca1d9ff655d5e77e0a2c3065"
   },
   {
     "index": 11,
@@ -117,6 +128,7 @@
     "timestamp": 1717891200,
     "prev_hash": "d9e0f1a2b3c4d5e6f7a8b9c0d1e2f3a4b5c6d7e8f9a0b1c2d3e4f5a6b7c8d9e0",
     "ipfs_cid": "QmtuhgnVaD6bS8y7dG6qMvK2wR5qXpD5WzV9tPZ9qBzLqx",
-    "isRevoked": true
+    "isRevoked": true,
+    "block_hash": "4cf0d0df073f43a2134adb66c157b88f2c47ee76207bfcf5e99403d84b7ba131"
   }
 ]

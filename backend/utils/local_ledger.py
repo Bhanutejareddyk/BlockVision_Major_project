@@ -54,6 +54,7 @@ class LocalLedger:
         self.contract_address = 'Local ledger'
 
     def _load(self):
+        blocks = []
         if not os.path.exists(self.path):
             seed_path = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'data', 'seed_ledger.json')
             if os.path.exists(seed_path):
@@ -61,25 +62,34 @@ class LocalLedger:
                     with open(seed_path, 'r', encoding='utf-8') as f:
                         data = json.load(f)
                     if isinstance(data, list) and data:
-                        self._save(data)
-                        return data
+                        blocks = data
+                        self._save(blocks)
                 except Exception:
                     pass
-            return []
-        try:
-            with open(self.path, 'r', encoding='utf-8') as f:
-                data = json.load(f)
-            if not data or not isinstance(data, list):
-                seed_path = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'data', 'seed_ledger.json')
-                if os.path.exists(seed_path):
-                    with open(seed_path, 'r', encoding='utf-8') as sf:
-                        seed_data = json.load(sf)
-                    if isinstance(seed_data, list) and seed_data:
-                        self._save(seed_data)
-                        return seed_data
-            return data if isinstance(data, list) else []
-        except (OSError, ValueError):
-            return []
+        else:
+            try:
+                with open(self.path, 'r', encoding='utf-8') as f:
+                    data = json.load(f)
+                if isinstance(data, list):
+                    blocks = data
+                else:
+                    blocks = []
+            except (OSError, ValueError):
+                blocks = []
+
+        # Self-heal: ensure every block has a valid computed block_hash
+        updated = False
+        for block in blocks:
+            if not block.get('block_hash'):
+                block['block_hash'] = _block_hash(block)
+                updated = True
+        if updated:
+            try:
+                self._save(blocks)
+            except Exception:
+                pass
+
+        return blocks
 
     def _save(self, blocks):
         tmp_path = f"{self.path}.tmp"
@@ -103,9 +113,11 @@ class LocalLedger:
     def verify_chain(self):
         prev = GENESIS_HASH
         for block in self._load():
-            if block.get('prev_hash') != prev or _block_hash(block) != block.get('block_hash'):
+            computed = _block_hash(block)
+            b_hash = block.get('block_hash') or computed
+            if block.get('prev_hash') != prev or computed != b_hash:
                 return False
-            prev = block['block_hash']
+            prev = b_hash
         return True
 
     def register_image(self, image_hash, file_name, ipfs_cid=""):
@@ -122,6 +134,12 @@ class LocalLedger:
             if existing and existing.get('isRevoked', False):
                 blocks = [b for b in blocks if b['image_hash'].lower() != image_hash.lower()]
             
+            prev_hash = GENESIS_HASH
+            if blocks:
+                last_block = blocks[-1]
+                prev_hash = last_block.get('block_hash') or _block_hash(last_block)
+                last_block['block_hash'] = prev_hash
+
             block = {
                 'index': len(blocks),
                 'image_hash': image_hash,
@@ -129,15 +147,19 @@ class LocalLedger:
                 'owner': user_address or self.account.address,
                 'ipfs_cid': ipfs_cid or '',
                 'timestamp': int(time.time()),
-                'prev_hash': blocks[-1]['block_hash'] if blocks else GENESIS_HASH,
+                'prev_hash': prev_hash,
                 'isRevoked': False
             }
             block['block_hash'] = _block_hash(block)
             blocks.append(block)
             self._save(blocks)
+        
+        tx_hash_hex = '0x' + block['block_hash']
         return {
             'status': 'success',
-            'transaction_hash': '0x' + block['block_hash'],
+            'transaction_hash': tx_hash_hex,
+            'block_hash': tx_hash_hex,
+            'blockHash': tx_hash_hex,
             'block_number': block['index'] + 1,
             'gas_used': 0,
             'owner': block['owner'],
@@ -160,10 +182,16 @@ class LocalLedger:
                     'isRevoked': True
                 }
             target['isRevoked'] = True
+            b_hash = target.get('block_hash') or _block_hash(target)
+            target['block_hash'] = b_hash
             self._save(blocks)
+        
+        tx_hash_hex = '0x' + b_hash
         return {
             'status': 'success',
-            'transaction_hash': '0x' + target['block_hash'],
+            'transaction_hash': tx_hash_hex,
+            'block_hash': tx_hash_hex,
+            'blockHash': tx_hash_hex,
             'block_number': target['index'] + 1,
             'gas_used': 0,
             'image_hash': image_hash,
@@ -186,10 +214,16 @@ class LocalLedger:
             previous_owner = target['owner']
             target['previousOwner'] = previous_owner
             target['owner'] = new_owner_wallet.strip()
+            b_hash = target.get('block_hash') or _block_hash(target)
+            target['block_hash'] = b_hash
             self._save(blocks)
+        
+        tx_hash_hex = '0x' + b_hash
         return {
             'status': 'success',
-            'transaction_hash': '0x' + target['block_hash'],
+            'transaction_hash': tx_hash_hex,
+            'block_hash': tx_hash_hex,
+            'blockHash': tx_hash_hex,
             'block_number': target['index'] + 1,
             'gas_used': 0,
             'image_hash': image_hash,

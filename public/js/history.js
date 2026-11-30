@@ -602,6 +602,11 @@ document.addEventListener('DOMContentLoaded', async () => {
                 <div class="modal-detail-label">Timestamp</div>
                 <div class="modal-detail-value">${image.timestamp}</div>
             </div>
+            ${(image.block_hash || image.blockHash) ? `
+            <div class="modal-detail-item">
+                <div class="modal-detail-label">Block Hash</div>
+                <div class="modal-detail-value mono">${image.block_hash || image.blockHash}</div>
+            </div>` : ''}
             <div class="modal-detail-item">
                 <div class="modal-detail-label">IPFS Storage</div>
                 <div class="modal-detail-value mono">

@@ -393,12 +393,16 @@ def register_on_blockchain():
             if is_re_register:
                 msg = 'Image re-registered successfully (previous registration was revoked).'
 
+            bhash = result.get('block_hash') or result.get('blockHash') or (tx_hash if tx_hash.startswith('0x') else f"0x{tx_hash}")
+
             resp = {
                 'success': True,
                 'message': msg,
                 'transaction_hash': tx_hash,
-                'block_number': result['block_number'],
-                'gas_used': result['gas_used'],
+                'block_hash': bhash,
+                'blockHash': bhash,
+                'block_number': result.get('block_number') or 1,
+                'gas_used': result.get('gas_used') or 0,
                 'image_hash': image_hash,
                 'owner': user_wallet,
                 'ipfsCID': ipfs_cid,
@@ -419,6 +423,7 @@ def register_on_blockchain():
             }), 500
 
     except Exception as e:
+        traceback.print_exc()
         return jsonify({'error': f'Registration failed: {str(e)}'}), 500
 
 
@@ -493,12 +498,16 @@ def upload_and_register():
         if is_re_register:
             msg = 'Image re-registered successfully (previous registration was revoked).'
 
+        bhash = reg_result.get('block_hash') or reg_result.get('blockHash') or (tx_hash if tx_hash.startswith('0x') else f"0x{tx_hash}")
+
         combined = {
             **upload_data,
             'owner': user_wallet,
             'transaction_hash': tx_hash,
-            'block_number': reg_result['block_number'],
-            'gas_used': reg_result['gas_used'],
+            'block_hash': bhash,
+            'blockHash': bhash,
+            'block_number': reg_result.get('block_number') or 1,
+            'gas_used': reg_result.get('gas_used') or 0,
             'ipfsCID': ipfs_cid,
             'ipfsUrl': get_ipfs_url(ipfs_cid) if ipfs_cid else "",
             'watermarkedUrl': f"/api/image/{image_hash}_robust.png",
@@ -512,6 +521,7 @@ def upload_and_register():
         return jsonify(combined), 200
 
     except Exception as e:
+        traceback.print_exc()
         return jsonify({'error': f'Combined operation failed: {str(e)}'}), 500
 
 

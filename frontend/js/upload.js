@@ -661,6 +661,11 @@ document.addEventListener('DOMContentLoaded', () => {
                 class: 'hash' 
             },
             { label: 'Block Number', value: data.block_number },
+            { 
+                label: 'Block Hash', 
+                value: (data.block_hash || data.blockHash) || 'Confirmed', 
+                class: 'hash' 
+            },
             { label: 'Gas Used', value: data.gas_used },
             { label: 'Encrypted', value: data.encrypted ? 'Yes (AES-256)' : 'No' }
         ];
