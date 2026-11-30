@@ -160,67 +160,113 @@ const StateManager = {
 
     addOrUpdateImage(record) {
         if (!record || (!record.image_hash && !record.imageHash)) return null;
-        const hash = (record.image_hash || record.imageHash).toLowerCase();
-        const images = this.getAllImages();
-        const ts = record.timestamp || Math.floor(Date.now() / 1000);
-        const normalized = {
-            image_hash: hash,
-            filename: record.filename || record.fileName || record.file_name || 'asset.png',
-            owner: (record.owner || '').toLowerCase(),
-            timestamp: ts,
-            registration_date: record.registration_date || (ts ? new Date(ts * 1000).toISOString() : new Date().toISOString()),
-            ipfsCID: record.ipfsCID || record.ipfs_cid || '',
-            ipfsUrl: record.ipfsUrl || (record.ipfsCID ? `https://gateway.pinata.cloud/ipfs/${record.ipfsCID}` : ''),
-            isRevoked: Boolean(record.isRevoked),
-            status: record.isRevoked ? 'Revoked' : 'Active',
-            transaction_hash: record.transaction_hash || record.tx_hash || ''
-        };
+        try {
+            const hash = (record.image_hash || record.imageHash).toLowerCase();
+            const images = this.getAllImages();
+            
+            let regDate = record.registration_date;
+            let ts = record.timestamp;
+            if (!regDate) {
+                if (typeof ts === 'number') {
+                    regDate = new Date(ts > 1e11 ? ts : ts * 1000).toISOString();
+                } else if (typeof ts === 'string') {
+                    const parsed = Date.parse(ts);
+                    regDate = !isNaN(parsed) ? new Date(parsed).toISOString() : new Date().toISOString();
+                } else {
+                    regDate = new Date().toISOString();
+                }
+            }
+            if (!ts) {
+                ts = Math.floor(Date.now() / 1000);
+            }
 
-        const existingIndex = images.findIndex(img => (img.image_hash || '').toLowerCase() === hash);
-        if (existingIndex >= 0) {
-            images[existingIndex] = { ...images[existingIndex], ...normalized };
-        } else {
-            images.unshift(normalized);
+            const normalized = {
+                image_hash: hash,
+                filename: record.filename || record.fileName || record.file_name || 'asset.png',
+                owner: (record.owner || '').toLowerCase(),
+                timestamp: ts,
+                registration_date: regDate,
+                ipfsCID: record.ipfsCID || record.ipfs_cid || '',
+                ipfsUrl: record.ipfsUrl || (record.ipfsCID ? `https://gateway.pinata.cloud/ipfs/${record.ipfsCID}` : ''),
+                isRevoked: Boolean(record.isRevoked),
+                status: record.isRevoked ? 'Revoked' : 'Active',
+                transaction_hash: record.transaction_hash || record.tx_hash || '',
+                block_hash: record.block_hash || record.blockHash || '',
+                blockHash: record.block_hash || record.blockHash || ''
+            };
+
+            const existingIndex = images.findIndex(img => (img.image_hash || '').toLowerCase() === hash);
+            if (existingIndex >= 0) {
+                images[existingIndex] = { ...images[existingIndex], ...normalized };
+            } else {
+                images.unshift(normalized);
+            }
+
+            this.saveAllImages(images);
+            window.dispatchEvent(new CustomEvent('blockvision:state_updated', { detail: normalized }));
+            return normalized;
+        } catch (e) {
+            console.warn('[StateManager] addOrUpdateImage safe fallback:', e);
+            return null;
         }
-
-        this.saveAllImages(images);
-        window.dispatchEvent(new CustomEvent('blockvision:state_updated', { detail: normalized }));
-        return normalized;
     },
 
     mergeImages(incomingImages) {
         if (!Array.isArray(incomingImages) || incomingImages.length === 0) return this.getAllImages();
-        const current = this.getAllImages();
-        const map = new Map();
+        try {
+            const current = this.getAllImages();
+            const map = new Map();
 
-        for (const img of current) {
-            const h = (img.image_hash || img.imageHash || '').toLowerCase();
-            if (h) map.set(h, img);
+            for (const img of current) {
+                const h = (img.image_hash || img.imageHash || '').toLowerCase();
+                if (h) map.set(h, img);
+            }
+
+            for (const item of incomingImages) {
+                const h = (item.image_hash || item.imageHash || '').toLowerCase();
+                if (!h) continue;
+                const existing = map.get(h) || {};
+                const ts = item.timestamp || existing.timestamp || Math.floor(Date.now() / 1000);
+                let regDate = item.registration_date || existing.registration_date;
+                if (!regDate) {
+                    if (typeof ts === 'number') {
+                        regDate = new Date(ts > 1e11 ? ts : ts * 1000).toISOString();
+                    } else if (typeof ts === 'string') {
+                        const parsed = Date.parse(ts);
+                        regDate = !isNaN(parsed) ? new Date(parsed).toISOString() : new Date().toISOString();
+                    } else {
+                        regDate = new Date().toISOString();
+                    }
+                }
+
+                const normalized = {
+                    image_hash: h,
+                    filename: item.filename || item.fileName || item.file_name || existing.filename || 'asset.png',
+                    owner: (item.owner || existing.owner || '').toLowerCase(),
+                    timestamp: ts,
+                    registration_date: regDate,
+                    ipfsCID: item.ipfsCID || item.ipfs_cid || existing.ipfsCID || '',
+                    ipfsUrl: item.ipfsUrl || existing.ipfsUrl || (item.ipfsCID ? `https://gateway.pinata.cloud/ipfs/${item.ipfsCID}` : ''),
+                    isRevoked: typeof item.isRevoked !== 'undefined' ? Boolean(item.isRevoked) : Boolean(existing.isRevoked),
+                    status: item.status || (item.isRevoked ? 'Revoked' : (existing.status || 'Active')),
+                    transaction_hash: item.transaction_hash || item.tx_hash || existing.transaction_hash || '',
+                    block_hash: item.block_hash || item.blockHash || existing.block_hash || '',
+                    blockHash: item.block_hash || item.blockHash || existing.block_hash || ''
+                };
+                map.set(h, normalized);
+            }
+
+            const merged = Array.from(map.values()).sort((a, b) => {
+                const tA = typeof a.timestamp === 'number' ? a.timestamp : (Date.parse(a.timestamp) / 1000 || 0);
+                const tB = typeof b.timestamp === 'number' ? b.timestamp : (Date.parse(b.timestamp) / 1000 || 0);
+                return tB - tA;
+            });
+            this.saveAllImages(merged);
+            return merged;
+        } catch (e) {
+            console.warn('[StateManager] mergeImages safe fallback:', e);
+            return this.getAllImages();
         }
-
-        for (const item of incomingImages) {
-            const h = (item.image_hash || item.imageHash || '').toLowerCase();
-            if (!h) continue;
-            const existing = map.get(h) || {};
-            const ts = item.timestamp || existing.timestamp || Math.floor(Date.now() / 1000);
-            const normalized = {
-                image_hash: h,
-                filename: item.filename || item.fileName || item.file_name || existing.filename || 'asset.png',
-                owner: (item.owner || existing.owner || '').toLowerCase(),
-                timestamp: ts,
-                registration_date: item.registration_date || existing.registration_date || new Date(ts * 1000).toISOString(),
-                ipfsCID: item.ipfsCID || item.ipfs_cid || existing.ipfsCID || '',
-                ipfsUrl: item.ipfsUrl || existing.ipfsUrl || (item.ipfsCID ? `https://gateway.pinata.cloud/ipfs/${item.ipfsCID}` : ''),
-                isRevoked: typeof item.isRevoked !== 'undefined' ? Boolean(item.isRevoked) : Boolean(existing.isRevoked),
-                status: item.status || (item.isRevoked ? 'Revoked' : (existing.status || 'Active')),
-                transaction_hash: item.transaction_hash || item.tx_hash || existing.transaction_hash || ''
-            };
-            map.set(h, normalized);
-        }
-
-        const merged = Array.from(map.values()).sort((a, b) => (b.timestamp || 0) - (a.timestamp || 0));
-        this.saveAllImages(merged);
-        return merged;
     },
 
     getUserImages(walletAddress) {

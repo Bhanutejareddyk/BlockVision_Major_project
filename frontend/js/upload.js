@@ -488,7 +488,11 @@ document.addEventListener('DOMContentLoaded', () => {
 
                 // Persist in client-side StateManager across page refresh
                 if (typeof StateManager !== 'undefined') {
-                    StateManager.addOrUpdateImage(fullData);
+                    try {
+                        StateManager.addOrUpdateImage(fullData);
+                    } catch (smErr) {
+                        console.warn('[StateManager] Storage notice:', smErr);
+                    }
                 }
 
                 setTimeout(() => {
