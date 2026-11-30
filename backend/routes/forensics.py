@@ -1,0 +1,51 @@
+import os
+import uuid
+from flask import Blueprint, request, jsonify, send_file
+from werkzeug.utils import secure_filename
+from utils.forensics import ForensicEngine
+from utils.image_handler import ImageHandler
+from config import Config
+
+forensics_bp = Blueprint('forensics', __name__)
+
+@forensics_bp.route('/api/forensics/audit', methods=['POST'])
+def forensic_audit_endpoint():
+    """Perform AI forensic & Error Level Analysis (ELA) on an uploaded image"""
+    temp_path = None
+    try:
+        file = None
+        for key in ['image', 'file']:
+            if key in request.files:
+                file = request.files[key]
+                break
+
+        if not file:
+            return jsonify({'success': False, 'error': 'No image file provided'}), 400
+
+        unique_id = uuid.uuid4().hex
+        safe_name = secure_filename(file.filename) or "audit.png"
+        temp_path = os.path.join(Config.UPLOAD_FOLDER, f"forensic_{unique_id}_{safe_name}")
+        output_ela = os.path.join(Config.UPLOAD_FOLDER, f"ela_{unique_id}.png")
+        file.save(temp_path)
+
+        report = ForensicEngine.full_forensic_audit(temp_path, output_ela_path=output_ela)
+        return jsonify(report), 200
+
+    except Exception as e:
+        return jsonify({'success': False, 'error': f'Forensic audit failed: {str(e)}'}), 500
+    finally:
+        if temp_path:
+            ImageHandler.cleanup_file(temp_path)
+
+
+@forensics_bp.route('/api/forensics/ela-view/<filename>', methods=['GET'])
+def view_ela_image(filename):
+    """Serve generated ELA differential heatmap"""
+    try:
+        safe_name = secure_filename(filename)
+        filepath = os.path.join(Config.UPLOAD_FOLDER, safe_name)
+        if not os.path.exists(filepath):
+            return jsonify({'error': 'Forensic image not found or expired'}), 404
+        return send_file(filepath, mimetype='image/png')
+    except Exception as e:
+        return jsonify({'error': str(e)}), 500

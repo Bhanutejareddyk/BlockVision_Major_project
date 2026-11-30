@@ -372,6 +372,23 @@ def register_on_blockchain():
                         print(f"[WATERMARK WARNING] Robust watermark failed: {rob_err}")
                     break
 
+            # Index in Enterprise Vector Database
+            try:
+                from utils.database import get_enterprise_db
+                from utils.hashing import calculate_dhash, calculate_phash, calculate_ahash
+                db = get_enterprise_db()
+                db.index_asset(
+                    image_hash=image_hash,
+                    owner=user_wallet,
+                    filename=filename,
+                    ipfs_cid=ipfs_cid,
+                    dhash_hex=calculate_dhash(target) if target and os.path.exists(target) else None,
+                    phash_hex=calculate_phash(target) if target and os.path.exists(target) else None,
+                    ahash_hex=calculate_ahash(target) if target and os.path.exists(target) else None
+                )
+            except Exception as dbe:
+                print(f"[DB INDEX WARNING] {dbe}")
+
             msg = 'Image successfully registered on blockchain'
             if is_re_register:
                 msg = 'Image re-registered successfully (previous registration was revoked).'
@@ -531,6 +548,11 @@ def revoke_image_endpoint():
 
         res = blockchain.revoke_image(image_hash, user_wallet)
         if res.get('status') == 'success' or res.get('isRevoked'):
+            try:
+                from utils.database import get_enterprise_db
+                get_enterprise_db().update_revocation(image_hash, True)
+            except Exception:
+                pass
             return jsonify({
                 'success': True,
                 'message': 'Image registration successfully revoked',
@@ -583,6 +605,11 @@ def transfer_image_endpoint():
             return jsonify({'success': False, 'error': 'New owner must be different from current owner'}), 400
 
         result = blockchain.transfer_image(image_hash, user_wallet, new_owner)
+        try:
+            from utils.database import get_enterprise_db
+            get_enterprise_db().update_ownership(image_hash, new_owner)
+        except Exception:
+            pass
 
         return jsonify({
             'success': True,

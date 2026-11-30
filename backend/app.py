@@ -8,6 +8,9 @@ from routes.upload import upload_bp
 from routes.verify import verify_bp
 from routes.history import history_bp
 from routes.auth import auth_bp
+from routes.c2pa import c2pa_bp
+from routes.api_v1 import api_v1_bp
+from routes.forensics import forensics_bp
 from utils.cleanup import FileCleanup
 from utils.certificate import generate_certificate_pdf, generate_certificate_html
 from utils.auth import (
@@ -73,6 +76,9 @@ app.register_blueprint(upload_bp)
 app.register_blueprint(verify_bp)
 app.register_blueprint(history_bp)
 app.register_blueprint(auth_bp)
+app.register_blueprint(c2pa_bp)
+app.register_blueprint(api_v1_bp)
+app.register_blueprint(forensics_bp)
 
 
 # Frontend Page Routes

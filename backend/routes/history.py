@@ -476,3 +476,29 @@ def get_all_images():
 
     except Exception as e:
         return jsonify({'error': f'Failed to fetch images: {str(e)}'}), 500
+
+
+@history_bp.route('/api/networks', methods=['GET'])
+def get_supported_networks():
+    """Return all supported multi-chain and Layer-2 rollup networks"""
+    try:
+        current_chain = Config.CHAIN_ID
+        networks = []
+        for chain_id, info in Config.SUPPORTED_NETWORKS.items():
+            networks.append({
+                'chainId': chain_id,
+                'name': info.get('name'),
+                'shortName': info.get('shortName'),
+                'isL2': info.get('isL2', False),
+                'currency': info.get('currency', 'ETH'),
+                'explorer': info.get('explorer', ''),
+                'contractAddress': info.get('contract', ''),
+                'isCurrent': (chain_id == current_chain)
+            })
+        return jsonify({
+            'success': True,
+            'currentChainId': current_chain,
+            'networks': networks
+        }), 200
+    except Exception as e:
+        return jsonify({'success': False, 'error': str(e)}), 500

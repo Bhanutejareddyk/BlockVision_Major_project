@@ -73,6 +73,63 @@ class Config(metaclass=ConfigMeta):
     CHAIN_ID = int(os.getenv('CHAIN_ID', '11155111'))
     NETWORK_ID = int(os.getenv('NETWORK_ID', '11155111'))
 
+    # Multi-Chain & Layer-2 Network Definitions
+    SUPPORTED_NETWORKS = {
+        11155111: {
+            "name": "Ethereum Sepolia",
+            "shortName": "Sepolia",
+            "isL2": False,
+            "currency": "ETH",
+            "defaultRpc": "https://rpc.sepolia.org",
+            "explorer": "https://sepolia.etherscan.io",
+            "contract": os.getenv('CONTRACT_ADDRESS_SEPOLIA', os.getenv('CONTRACT_ADDRESS', '0x2334f06Ca3247c88Fc6D169122956ccD0aE5eD9f'))
+        },
+        84532: {
+            "name": "Base Sepolia (Layer-2)",
+            "shortName": "Base L2",
+            "isL2": True,
+            "currency": "ETH",
+            "defaultRpc": "https://sepolia.base.org",
+            "explorer": "https://sepolia.basescan.org",
+            "contract": os.getenv('CONTRACT_ADDRESS_BASE', os.getenv('CONTRACT_ADDRESS', '0x2334f06Ca3247c88Fc6D169122956ccD0aE5eD9f'))
+        },
+        80002: {
+            "name": "Polygon Amoy (Layer-2)",
+            "shortName": "Polygon L2",
+            "isL2": True,
+            "currency": "POL",
+            "defaultRpc": "https://rpc-amoy.polygon.technology",
+            "explorer": "https://amoy.polygonscan.com",
+            "contract": os.getenv('CONTRACT_ADDRESS_POLYGON', os.getenv('CONTRACT_ADDRESS', '0x2334f06Ca3247c88Fc6D169122956ccD0aE5eD9f'))
+        },
+        1337: {
+            "name": "Local Ganache Testnet",
+            "shortName": "Local",
+            "isL2": False,
+            "currency": "ETH",
+            "defaultRpc": "http://127.0.0.1:7545",
+            "explorer": "",
+            "contract": os.getenv('CONTRACT_ADDRESS', '')
+        }
+    }
+
+    @classmethod
+    def get_network_info(cls, chain_id=None):
+        cid = int(chain_id or cls.CHAIN_ID)
+        return cls.SUPPORTED_NETWORKS.get(cid, cls.SUPPORTED_NETWORKS[11155111])
+
+    @classmethod
+    def get_explorer_tx_url(cls, tx_hash, chain_id=None):
+        info = cls.get_network_info(chain_id)
+        base = info.get("explorer", "")
+        return f"{base}/tx/{tx_hash}" if base else ""
+
+    @classmethod
+    def get_explorer_address_url(cls, address, chain_id=None):
+        info = cls.get_network_info(chain_id)
+        base = info.get("explorer", "")
+        return f"{base}/address/{address}" if base else ""
+
     # Flask Configuration
     SECRET_KEY = os.getenv('SECRET_KEY', 'dev-secret-key-blockvision-2.0')
     FLASK_ENV = os.getenv('FLASK_ENV', 'development')

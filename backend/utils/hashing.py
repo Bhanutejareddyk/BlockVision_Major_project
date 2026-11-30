@@ -127,3 +127,107 @@ def verify_image_integrity(original_hash, image_data):
     """Verify if an image matches its original SHA-256 hash"""
     current_hash = calculate_image_hash(image_data)
     return current_hash.lower() == original_hash.lower()
+
+
+def calculate_ahash(image_data, hash_size=8):
+    """
+    Calculate Average Hash (aHash).
+    Resizes to 8x8 grayscale, computes mean, bits set if >= mean.
+    """
+    try:
+        if isinstance(image_data, str):
+            img = Image.open(image_data)
+        elif isinstance(image_data, bytes):
+            img = Image.open(io.BytesIO(image_data))
+        else:
+            img = image_data
+
+        with img:
+            resized = img.convert('L').resize((hash_size, hash_size), Image.Resampling.LANCZOS)
+            pixels = list(resized.getdata())
+            avg = sum(pixels) / len(pixels) if pixels else 0
+            diff = [p >= avg for p in pixels]
+
+            decimal_value = 0
+            hex_string = []
+            for index, value in enumerate(diff):
+                if value:
+                    decimal_value += 2 ** (index % 4)
+                if index % 4 == 3:
+                    hex_string.append(hex(decimal_value)[2:])
+                    decimal_value = 0
+            return "".join(hex_string)
+    except Exception as e:
+        print(f"Error calculating aHash: {e}")
+        return "0" * (hash_size * hash_size // 4)
+
+
+def calculate_phash(image_data, hash_size=8, highfreq_factor=4):
+    """
+    Calculate Discrete Cosine Transform Perceptual Hash (pHash).
+    Resizes to 32x32, extracts low-frequency 8x8 matrix, compares against median.
+    Robust to heavy rotation, scaling, and color manipulation.
+    """
+    try:
+        if isinstance(image_data, str):
+            img = Image.open(image_data)
+        elif isinstance(image_data, bytes):
+            img = Image.open(io.BytesIO(image_data))
+        else:
+            img = image_data
+
+        with img:
+            img_size = hash_size * highfreq_factor
+            resized = img.convert('L').resize((img_size, img_size), Image.Resampling.LANCZOS)
+            pixels = list(resized.getdata())
+
+            # Approximate 2D DCT via separable 1D cosine projections
+            import math
+            matrix = []
+            for y in range(img_size):
+                matrix.append(pixels[y * img_size:(y + 1) * img_size])
+
+            # Compute top-left 8x8 DCT coefficients
+            dct_low = []
+            for u in range(hash_size):
+                for v in range(hash_size):
+                    sum_val = 0.0
+                    for i in range(img_size):
+                        for j in range(img_size):
+                            sum_val += matrix[i][j] * math.cos(((2 * i + 1) * u * math.pi) / (2 * img_size)) * math.cos(((2 * j + 1) * v * math.pi) / (2 * img_size))
+                    dct_low.append(sum_val)
+
+            # Exclude DC component (u=0, v=0) for median calculation
+            low_freqs = dct_low[1:]
+            low_freqs_sorted = sorted(low_freqs)
+            median = low_freqs_sorted[len(low_freqs_sorted) // 2] if low_freqs_sorted else 0
+
+            diff = [val > median for val in low_freqs]
+
+            decimal_value = 0
+            hex_string = []
+            for index, value in enumerate(diff[:hash_size * hash_size - 1]):
+                if value:
+                    decimal_value += 2 ** (index % 4)
+                if index % 4 == 3:
+                    hex_string.append(hex(decimal_value)[2:])
+                    decimal_value = 0
+            if len(diff) % 4 != 0:
+                hex_string.append(hex(decimal_value)[2:])
+
+            res = "".join(hex_string)
+            return (res + "0" * 16)[:16]
+    except Exception as e:
+        print(f"Error calculating pHash: {e}")
+        return calculate_dhash(image_data, hash_size)
+
+
+def generate_multi_hash_fingerprint(image_data):
+    """
+    Generate unified multi-hash perceptual fingerprint (dHash, aHash, pHash).
+    """
+    return {
+        'dhash': calculate_dhash(image_data),
+        'ahash': calculate_ahash(image_data),
+        'phash': calculate_phash(image_data)
+    }

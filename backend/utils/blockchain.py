@@ -435,10 +435,11 @@ class BlockchainInterface:
         return transactions
 
 
-def get_blockchain():
+def get_blockchain(chain_id=None):
     """
     Return the Ethereum interface when a node and contract are reachable,
     otherwise the built-in LocalLedger so the app works on any machine.
+    Supports multi-chain and Layer-2 rollups (Ethereum Sepolia, Base Sepolia, Polygon Amoy).
     Set BLOCKCHAIN_MODE=ethereum to require Ethereum, or =local to skip it.
     """
     from utils.local_ledger import LocalLedger
@@ -447,21 +448,25 @@ def get_blockchain():
     if mode == 'local':
         return LocalLedger()
     try:
-        return _get_ethereum_blockchain()
+        return _get_ethereum_blockchain(chain_id=chain_id)
     except Exception as e:
         if mode == 'ethereum':
             raise
-        print(f"[BLOCKCHAIN] Ethereum unavailable ({e}); using local ledger.")
+        print(f"[BLOCKCHAIN] Blockchain unavailable ({e}); using local ledger.")
         return LocalLedger()
 
 
-def _get_ethereum_blockchain():
-    contract_address = Config.CONTRACT_ADDRESS
+def _get_ethereum_blockchain(chain_id=None):
+    net_info = Config.get_network_info(chain_id)
+    contract_address = net_info.get('contract') or Config.CONTRACT_ADDRESS
     if not contract_address:
         raise RuntimeError("CONTRACT_ADDRESS not configured. Please run python deploy.py first.")
     
     abi = load_contract_abi()
     node_url = Config.ETHEREUM_NODE_URL
+    if chain_id and chain_id in Config.SUPPORTED_NETWORKS:
+        node_url = net_info.get('defaultRpc', node_url)
+
     private_key = Config.PRIVATE_KEY
     
     blockchain = BlockchainInterface(
@@ -472,6 +477,6 @@ def _get_ethereum_blockchain():
     )
     
     if not blockchain.is_connected():
-        raise RuntimeError(f"Cannot connect to blockchain node at {node_url}. Please ensure Ganache is running.")
+        raise RuntimeError(f"Cannot connect to blockchain node at {node_url}.")
         
     return blockchain

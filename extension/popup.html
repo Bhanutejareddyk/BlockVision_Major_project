@@ -1,0 +1,132 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>BlockVision Verifier</title>
+  <style>
+    body {
+      width: 320px;
+      margin: 0;
+      padding: 16px;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+      background: #0f172a;
+      color: #f8fafc;
+      box-sizing: border-box;
+    }
+    .header {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      margin-bottom: 14px;
+      border-bottom: 1px solid #1e293b;
+      padding-bottom: 10px;
+    }
+    .header h1 {
+      font-size: 15px;
+      font-weight: 700;
+      margin: 0;
+      color: #38bdf8;
+    }
+    .badge {
+      background: #0369a1;
+      color: #e0f2fe;
+      font-size: 10px;
+      padding: 2px 6px;
+      border-radius: 4px;
+      text-transform: uppercase;
+      font-weight: 700;
+    }
+    .input-group {
+      margin-bottom: 12px;
+    }
+    label {
+      display: block;
+      font-size: 11px;
+      color: #94a3b8;
+      margin-bottom: 4px;
+      font-weight: 600;
+    }
+    input {
+      width: 100%;
+      box-sizing: border-box;
+      padding: 8px 10px;
+      border-radius: 6px;
+      border: 1px solid #334155;
+      background: #1e293b;
+      color: #fff;
+      font-size: 12px;
+      outline: none;
+    }
+    input:focus {
+      border-color: #38bdf8;
+    }
+    button {
+      width: 100%;
+      padding: 9px;
+      border-radius: 6px;
+      border: none;
+      background: #0284c7;
+      color: #fff;
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: background 0.2s;
+    }
+    button:hover {
+      background: #0369a1;
+    }
+    .result {
+      margin-top: 12px;
+      padding: 10px;
+      border-radius: 6px;
+      font-size: 12px;
+      display: none;
+    }
+    .result.verified {
+      background: #064e3b;
+      border: 1px solid #059669;
+      color: #a7f3d0;
+      display: block;
+    }
+    .result.unverified {
+      background: #450a0a;
+      border: 1px solid #dc2626;
+      color: #fecaca;
+      display: block;
+    }
+    .footer-link {
+      display: block;
+      text-align: center;
+      margin-top: 12px;
+      color: #38bdf8;
+      font-size: 11px;
+      text-decoration: none;
+    }
+    .footer-link:hover {
+      text-decoration: underline;
+    }
+  </style>
+</head>
+<body>
+  <div class="header">
+    <h1>BlockVision</h1>
+    <span class="badge">Enterprise</span>
+  </div>
+
+  <div class="input-group">
+    <label for="hashInput">Asset Fingerprint (SHA-256)</label>
+    <input type="text" id="hashInput" placeholder="Paste 64-character hash...">
+  </div>
+
+  <button type="button" id="verifyBtn">Verify Provenance</button>
+
+  <div id="resultBox" class="result">
+    <div id="resultTitle" style="font-weight: 700; margin-bottom: 4px;"></div>
+    <div id="resultDetails" style="font-size: 11px; word-break: break-all;"></div>
+  </div>
+
+  <a href="https://blockvision-nu.vercel.app" target="_blank" class="footer-link">Open Full BlockVision App &rarr;</a>
+
+  <script src="popup.js"></script>
+</body>
+</html>

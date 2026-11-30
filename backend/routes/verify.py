@@ -494,3 +494,54 @@ def extract_watermark():
                 ImageHandler.cleanup_file(temp_path)
     except Exception as e:
         return jsonify({'success': False, 'error': f'Watermark extraction failed: {str(e)}'}), 500
+
+
+@verify_bp.route('/api/vector-search', methods=['POST'])
+def vector_search_endpoint():
+    """
+    Search indexed assets using vector similarity across dHash and pHash fingerprints.
+    Accepts file upload or json body with { dhash, phash, threshold, limit }.
+    """
+    temp_path = None
+    try:
+        from utils.database import get_enterprise_db
+        from utils.hashing import calculate_dhash, calculate_phash
+        db = get_enterprise_db()
+
+        dhash = None
+        phash = None
+        threshold = 0.75
+        limit = 10
+
+        if 'image' in request.files or 'file' in request.files:
+            file = request.files.get('image') or request.files.get('file')
+            unique_id = uuid.uuid4().hex
+            safe_name = secure_filename(file.filename) or "query.png"
+            temp_path = os.path.join(Config.UPLOAD_FOLDER, f"temp_vec_{unique_id}_{safe_name}")
+            file.save(temp_path)
+            dhash = calculate_dhash(temp_path)
+            phash = calculate_phash(temp_path)
+        else:
+            data = request.get_json(silent=True) or {}
+            dhash = data.get('dhash') or data.get('dhash_hex')
+            phash = data.get('phash') or data.get('phash_hex')
+            threshold = float(data.get('threshold', 0.75))
+            limit = int(data.get('limit', 10))
+
+        if not dhash:
+            return jsonify({'success': False, 'error': 'Either image file or dhash fingerprint is required'}), 400
+
+        matches = db.search_vector_similarity(query_dhash=dhash, query_phash=phash, threshold=threshold, limit=limit)
+        return jsonify({
+            'success': True,
+            'query_dhash': dhash,
+            'query_phash': phash,
+            'matches_found': len(matches),
+            'results': matches
+        }), 200
+
+    except Exception as e:
+        return jsonify({'success': False, 'error': f'Vector search failed: {str(e)}'}), 500
+    finally:
+        if temp_path:
+            ImageHandler.cleanup_file(temp_path)

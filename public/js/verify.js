@@ -577,8 +577,90 @@ document.addEventListener('DOMContentLoaded', () => {
             }
         }
 
+        const btnRunForensics = document.getElementById('btnRunForensics');
+        if (btnRunForensics) {
+            btnRunForensics.style.display = selectedFile ? 'inline-flex' : 'none';
+        }
+
         verifyResultCard.style.display = 'block';
         verifyResultCard.scrollIntoView({ behavior: 'smooth' });
+    }
+
+    // AI Forensic Audit Runner
+    const btnRunForensics = document.getElementById('btnRunForensics');
+    if (btnRunForensics) {
+        btnRunForensics.addEventListener('click', async () => {
+            if (!selectedFile) {
+                Utils.showToast('Note', 'Upload an image file to run AI Error Level Analysis', 'info');
+                return;
+            }
+            btnRunForensics.disabled = true;
+            btnRunForensics.textContent = 'Running AI Forensic Audit...';
+
+            const forensicCard = document.getElementById('forensicCard');
+            const forensicBadge = document.getElementById('forensicBadge');
+            const forensicRisk = document.getElementById('forensicRisk');
+            const forensicAi = document.getElementById('forensicAi');
+            const forensicPattern = document.getElementById('forensicPattern');
+            const forensicElaWrap = document.getElementById('forensicElaWrap');
+            const forensicElaImg = document.getElementById('forensicElaImg');
+
+            try {
+                const formData = new FormData();
+                formData.append('image', selectedFile);
+
+                const apiBase = (typeof getApiBase === 'function') ? getApiBase() : '';
+                const res = await fetch(`${apiBase}/api/forensics/audit`, {
+                    method: 'POST',
+                    body: formData
+                });
+                const data = await res.json();
+
+                if (data.success) {
+                    if (forensicCard) forensicCard.style.display = 'block';
+                    const score = data.composite_manipulation_score || 0;
+                    if (forensicRisk) forensicRisk.textContent = `${score}% (${data.forensic_status})`;
+                    if (forensicAi) forensicAi.textContent = data.frequency_spectrum?.model_artifact_risk || 'None';
+                    if (forensicPattern) forensicPattern.textContent = data.ela_analysis?.assessment || 'Uniform';
+
+                    if (forensicBadge) {
+                        if (score < 30) {
+                            forensicBadge.textContent = 'CLEAN / NATURAL';
+                            forensicBadge.style.background = '#065f46';
+                            forensicBadge.style.color = '#a7f3d0';
+                        } else if (score > 60) {
+                            forensicBadge.textContent = 'TAMPERED / INPAINTED';
+                            forensicBadge.style.background = '#991b1b';
+                            forensicBadge.style.color = '#fecaca';
+                        } else {
+                            forensicBadge.textContent = 'SUSPICIOUS VARIANCE';
+                            forensicBadge.style.background = '#854d0e';
+                            forensicBadge.style.color = '#fef08a';
+                        }
+                    }
+
+                    if (data.ela_analysis?.ela_image_url && forensicElaImg && forensicElaWrap) {
+                        forensicElaImg.src = `${apiBase}${data.ela_analysis.ela_image_url}`;
+                        forensicElaWrap.style.display = 'block';
+                    }
+                    Utils.showToast('Forensic Complete', `Tamper Risk: ${score}%`, score < 40 ? 'success' : 'warning');
+                } else {
+                    Utils.showToast('Error', data.error || 'Forensic analysis failed', 'error');
+                }
+            } catch (err) {
+                console.error("Forensic error:", err);
+                Utils.showToast('Error', err.message || 'Forensic analysis failed', 'error');
+            } finally {
+                btnRunForensics.disabled = false;
+                btnRunForensics.innerHTML = `
+                    <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor">
+                        <circle cx="11" cy="11" r="8"/>
+                        <line x1="21" y1="21" x2="16.65" y2="16.65"/>
+                    </svg>
+                    Run AI Forensic Audit
+                `;
+            }
+        });
     }
 
     // Certificate download & print event listeners
