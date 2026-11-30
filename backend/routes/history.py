@@ -44,6 +44,20 @@ def get_my_images():
         except Exception as le:
             print(f"[HISTORY] Local ledger query note: {le}")
 
+        # 3. Enterprise Database query (persistent across serverless requests)
+        try:
+            from utils.database import get_enterprise_db
+            db = get_enterprise_db()
+            with db._get_connection() as conn:
+                cursor = conn.cursor()
+                cursor.execute('SELECT image_hash FROM asset_registry WHERE LOWER(owner) = ?', (user_address,))
+                for r in cursor.fetchall():
+                    h = r[0]
+                    if h and h not in image_hashes:
+                        image_hashes.append(h)
+        except Exception as dbe:
+            print(f"[HISTORY] Enterprise DB query note: {dbe}")
+
         images = []
         for image_hash in image_hashes:
             details = None
@@ -269,9 +283,41 @@ def get_stats():
                 total_active = max(0, total_images - total_revoked)
                 total_verified = total_active
 
+        # Merge any Enterprise DB records into stats
+        try:
+            from utils.database import get_enterprise_db
+            db = get_enterprise_db()
+            with db._get_connection() as conn:
+                cursor = conn.cursor()
+                cursor.execute('SELECT image_hash, owner, filename, ipfs_cid, timestamp, is_revoked FROM asset_registry ORDER BY timestamp DESC LIMIT 20')
+                existing_hashes = {img['image_hash'].lower() for img in all_loaded_images}
+                for row in cursor.fetchall():
+                    h = (row['image_hash'] or '').lower()
+                    if h and h not in existing_hashes:
+                        ts = row['timestamp'] or 0
+                        cid = row['ipfs_cid'] or ''
+                        is_rev = bool(row['is_revoked'])
+                        all_loaded_images.append({
+                            'image_hash': row['image_hash'],
+                            'owner': row['owner'] or 'Unknown',
+                            'timestamp': ts,
+                            'registration_date': datetime.fromtimestamp(ts).isoformat() if ts else '',
+                            'filename': row['filename'] or 'Unknown',
+                            'ipfsCID': cid,
+                            'ipfsUrl': f"https://gateway.pinata.cloud/ipfs/{cid}" if cid else '',
+                            'isRevoked': is_rev,
+                            'status': 'Revoked' if is_rev else 'Active'
+                        })
+                        existing_hashes.add(h)
+                        if row['owner']:
+                            owners.add(row['owner'].lower())
+        except Exception:
+            pass
+
         # Sort by timestamp descending for recent images (last 5)
         all_loaded_images.sort(key=lambda x: x.get('timestamp', 0), reverse=True)
         recent_images = all_loaded_images[:5]
+        total_images = max(total_images, len(all_loaded_images))
 
         is_connected = False
         try:
@@ -462,6 +508,35 @@ def get_all_images():
                         existing_hashes.add(h)
             except Exception as le:
                 pass
+
+        # Merge Enterprise DB assets (guarantees persistence across serverless container restarts)
+        try:
+            from utils.database import get_enterprise_db
+            db = get_enterprise_db()
+            with db._get_connection() as conn:
+                cursor = conn.cursor()
+                cursor.execute('SELECT image_hash, owner, filename, ipfs_cid, timestamp, is_revoked FROM asset_registry ORDER BY timestamp DESC')
+                existing_hashes = {img['image_hash'].lower() for img in images}
+                for row in cursor.fetchall():
+                    h = (row['image_hash'] or '').lower()
+                    if h and h not in existing_hashes:
+                        ts = row['timestamp'] or 0
+                        cid = row['ipfs_cid'] or ''
+                        is_rev = bool(row['is_revoked'])
+                        images.append({
+                            'image_hash': row['image_hash'],
+                            'owner': row['owner'] or 'Unknown',
+                            'timestamp': ts,
+                            'registration_date': datetime.fromtimestamp(ts).isoformat() if ts else '',
+                            'filename': row['filename'] or 'Unknown',
+                            'ipfsCID': cid,
+                            'ipfsUrl': f"https://gateway.pinata.cloud/ipfs/{cid}" if cid else '',
+                            'isRevoked': is_rev,
+                            'status': 'Revoked' if is_rev else 'Active'
+                        })
+                        existing_hashes.add(h)
+        except Exception as dbe:
+            pass
 
         total_pages = (total + per_page - 1) // per_page if total > 0 else 1
 

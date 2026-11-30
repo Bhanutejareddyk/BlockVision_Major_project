@@ -67,10 +67,22 @@ document.addEventListener('DOMContentLoaded', async () => {
 
     // Initialize function
     async function init() {
-        // Load stats first to obtain backend account info
+        // 1. Immediately hydrate from StateManager so data is never missing on page refresh
+        if (typeof StateManager !== 'undefined') {
+            const cached = StateManager.getAllImages();
+            if (cached && cached.length > 0) {
+                allImages = cached;
+                const loggedInWallet = (typeof Auth !== 'undefined' && Auth.isLoggedIn() ? Auth.getWallet() : '') || localStorage.getItem('blockvision_wallet') || '';
+                if (loggedInWallet) {
+                    const mine = allImages.filter(img => img.owner && img.owner.toLowerCase() === loggedInWallet.toLowerCase());
+                    statYourImages.textContent = mine.length;
+                }
+                applyFilter();
+            }
+        }
+
+        // 2. Load stats & background sync with blockchain
         await loadStats();
-        
-        // Load history
         await loadHistory();
     }
 
@@ -123,16 +135,18 @@ document.addEventListener('DOMContentLoaded', async () => {
     async function loadHistory() {
         try {
             console.log('Loading history...');
-            loadingState.style.display = 'flex';
-            emptyState.style.display = 'none';
-            historyTableBody.innerHTML = '';
+            if (allImages.length === 0) {
+                loadingState.style.display = 'flex';
+                emptyState.style.display = 'none';
+            }
 
             // Update user history banner
             updateUserBanner();
 
             let myImages = [];
             const isLoggedIn = (typeof Auth !== 'undefined' && Auth.isLoggedIn());
-            const loggedInWallet = isLoggedIn ? Auth.getWallet().toLowerCase() : '';
+            const loggedInWallet = (isLoggedIn ? Auth.getWallet() : '') || localStorage.getItem('blockvision_wallet') || '';
+            const loggedInWalletLower = loggedInWallet.toLowerCase();
 
             // 1. Fetch authenticated user's personal uploads
             if (isLoggedIn) {
@@ -141,6 +155,9 @@ document.addEventListener('DOMContentLoaded', async () => {
                     if (myData && myData.success && Array.isArray(myData.images)) {
                         myImages = myData.images;
                         statYourImages.textContent = myImages.length;
+                        if (typeof StateManager !== 'undefined') {
+                            StateManager.mergeImages(myImages);
+                        }
                     }
                 } catch (myErr) {
                     console.warn('Could not load /api/my-images:', myErr);
@@ -154,21 +171,19 @@ document.addEventListener('DOMContentLoaded', async () => {
             const data = await API.getAllImages(1, 100);
             console.log('API response:', data);
             
-            if (data.success) {
-                allImages = data.images || [];
+            if (data && data.success) {
+                const incoming = data.images || [];
 
-                // Merge myImages into allImages (deduplicating by image_hash)
-                const existingHashes = new Set(allImages.map(img => img.image_hash.toLowerCase()));
-                for (const img of myImages) {
-                    if (!existingHashes.has(img.image_hash.toLowerCase())) {
-                        allImages.unshift(img);
-                        existingHashes.add(img.image_hash.toLowerCase());
-                    }
+                // Merge into StateManager
+                if (typeof StateManager !== 'undefined') {
+                    allImages = StateManager.mergeImages([...myImages, ...incoming]);
+                } else {
+                    allImages = incoming;
                 }
 
-                if (loggedInWallet) {
+                if (loggedInWalletLower) {
                     const matchingUserImgs = allImages.filter(img => 
-                        img.owner && img.owner.toLowerCase() === loggedInWallet
+                        img.owner && img.owner.toLowerCase() === loggedInWalletLower
                     );
                     statYourImages.textContent = Math.max(matchingUserImgs.length, myImages.length);
                 }
@@ -185,7 +200,7 @@ document.addEventListener('DOMContentLoaded', async () => {
                     allImages = myImages;
                     applyFilter();
                     loadingState.style.display = 'none';
-                } else {
+                } else if (allImages.length === 0) {
                     loadingState.style.display = 'none';
                     emptyState.style.display = 'flex';
                     statYourImages.textContent = '0';
@@ -241,18 +256,23 @@ document.addEventListener('DOMContentLoaded', async () => {
     // Apply filter
     function applyFilter() {
         let filtered = [...allImages];
-        const myWallet = (typeof Auth !== 'undefined' && Auth.isLoggedIn()) ? Auth.getWallet().toLowerCase() : (userAddress ? userAddress.toLowerCase() : '');
+        const myWallet = ((typeof Auth !== 'undefined' && Auth.isLoggedIn()) ? Auth.getWallet() : '') ||
+                         (localStorage.getItem('blockvision_wallet') || '') ||
+                         (userAddress || '');
+        const myWalletLower = myWallet.toLowerCase();
         
         // Apply filter
         if (currentFilter === 'mine') {
-            if (myWallet) {
+            if (myWalletLower) {
                 filtered = filtered.filter(img => 
-                    img.owner && img.owner.toLowerCase() === myWallet
+                    img.owner && img.owner.toLowerCase() === myWalletLower
                 );
             } else {
                 filtered = [];
             }
         } else if (currentFilter === 'recent') {
+            filtered = filtered.sort((a, b) => (b.timestamp || 0) - (a.timestamp || 0)).slice(0, 20);
+        }
             filtered = filtered.sort((a, b) => b.timestamp - a.timestamp).slice(0, 20);
         }
         

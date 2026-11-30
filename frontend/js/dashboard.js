@@ -48,6 +48,14 @@ document.addEventListener('DOMContentLoaded', async () => {
     });
 
     async function loadAllDashboardData() {
+        // 1. Immediately hydrate from StateManager so recent section is never blank on refresh
+        if (typeof StateManager !== 'undefined') {
+            const cachedRecent = StateManager.getRecentImages(5);
+            if (cachedRecent && cachedRecent.length > 0) {
+                recentImagesList = cachedRecent;
+                renderRecentImages(recentImagesList);
+            }
+        }
         await loadPublicStats();
         await loadUserDashboard();
     }
@@ -68,28 +76,47 @@ document.addEventListener('DOMContentLoaded', async () => {
                 if (statRevokedImages) statRevokedImages.textContent = revoked;
                 if (statTotalOwners) statTotalOwners.textContent = owners;
 
-                recentImagesList = data.recentImages || [];
+                let serverRecent = data.recentImages || [];
+                if (typeof StateManager !== 'undefined' && serverRecent.length > 0) {
+                    StateManager.mergeImages(serverRecent);
+                    recentImagesList = StateManager.getRecentImages(5);
+                } else if (serverRecent.length > 0) {
+                    recentImagesList = serverRecent;
+                }
                 renderRecentImages(recentImagesList);
-            } else {
+            } else if (recentImagesList.length === 0) {
                 renderRecentImages([]);
             }
         } catch (err) {
             console.error('Failed to load public stats:', err);
-            renderRecentImages([]);
+            if (recentImagesList.length === 0) {
+                renderRecentImages([]);
+            }
             Utils.showToast('Error', 'Failed to fetch network statistics', 'error');
         }
     }
 
     // Load User Personal Stats from /api/dashboard
     async function loadUserDashboard() {
-        const isLoggedIn = typeof Auth !== 'undefined' && Auth.isLoggedIn();
-        if (!isLoggedIn) {
+        const wallet = ((typeof Auth !== 'undefined' && Auth.isLoggedIn()) ? Auth.getWallet() : '') || localStorage.getItem('blockvision_wallet') || '';
+        if (!wallet) {
             updateUserSection(false);
             return;
         }
 
-        const wallet = Auth.getWallet();
         updateUserSection(true, wallet);
+
+        // Immediate fallback from StateManager
+        if (typeof StateManager !== 'undefined') {
+            const myImgs = StateManager.getUserImages(wallet);
+            if (myImgs.length > 0) {
+                const total = myImgs.length;
+                const revoked = myImgs.filter(i => i.isRevoked).length;
+                if (myTotalStat) myTotalStat.textContent = total;
+                if (myActiveStat) myActiveStat.textContent = total - revoked;
+                if (myRevokedStat) myRevokedStat.textContent = revoked;
+            }
+        }
 
         try {
             const userStats = await API.getDashboard();
@@ -101,9 +128,6 @@ document.addEventListener('DOMContentLoaded', async () => {
             }
         } catch (err) {
             console.warn('Dashboard personal stats not available (auth issue):', err);
-            if (err.status === 401) {
-                updateUserSection(false);
-            }
         }
     }
 

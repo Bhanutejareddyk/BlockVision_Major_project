@@ -483,6 +483,11 @@ document.addEventListener('DOMContentLoaded', () => {
                 const fullData = { ...uploadedData, ...result };
                 uploadedData = fullData;
 
+                // Persist in client-side StateManager across page refresh
+                if (typeof StateManager !== 'undefined') {
+                    StateManager.addOrUpdateImage(fullData);
+                }
+
                 setTimeout(() => {
                     displayResult(fullData);
                     progressBar.style.display = 'none';
@@ -553,6 +558,18 @@ document.addEventListener('DOMContentLoaded', () => {
             }
 
             progressFill.style.width = '100%';
+
+            // Persist batch registrations in StateManager across page refresh
+            if (regResult && regResult.registered && Array.isArray(regResult.registered) && typeof StateManager !== 'undefined') {
+                const curWallet = (typeof Auth !== 'undefined' && Auth.isLoggedIn() ? Auth.getWallet() : '') || localStorage.getItem('blockvision_wallet') || '';
+                for (const item of regResult.registered) {
+                    StateManager.addOrUpdateImage({
+                        ...item,
+                        owner: curWallet,
+                        isRevoked: false
+                    });
+                }
+            }
 
             setTimeout(() => {
                 progressBar.style.display = 'none';
