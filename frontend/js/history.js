@@ -270,10 +270,10 @@ document.addEventListener('DOMContentLoaded', async () => {
             } else {
                 filtered = [];
             }
+        } else if (currentFilter === 'revoked') {
+            filtered = filtered.filter(img => Boolean(img.isRevoked || img.status === 'Revoked'));
         } else if (currentFilter === 'recent') {
             filtered = filtered.sort((a, b) => (b.timestamp || 0) - (a.timestamp || 0)).slice(0, 20);
-        }
-            filtered = filtered.sort((a, b) => b.timestamp - a.timestamp).slice(0, 20);
         }
         
         // Apply search across multiple fields (hash, filename, owner, CID, status, date)
