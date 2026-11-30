@@ -837,8 +837,34 @@ document.addEventListener('DOMContentLoaded', () => {
             </div>
         `;
 
-        const txHash = record.transaction_hash || (record.existing_record && record.existing_record.transaction_hash) || '';
-        const bHash = record.block_hash || record.blockHash || (record.existing_record && record.existing_record.block_hash) || '';
+        let txHash = record.transaction_hash || (record.existing_record && (record.existing_record.transaction_hash || record.existing_record.tx_hash)) || '';
+        let bHash = record.block_hash || record.blockHash || (record.existing_record && (record.existing_record.block_hash || record.existing_record.blockHash)) || '';
+        let bNum = record.block_number || record.blockNumber || (record.existing_record && record.existing_record.block_number) || '';
+
+        if (typeof StateManager !== 'undefined') {
+            const cached = StateManager.getImage(hash);
+            if (cached) {
+                if (!txHash && cached.transaction_hash) txHash = cached.transaction_hash;
+                if (!bHash && (cached.block_hash || cached.blockHash)) bHash = cached.block_hash || cached.blockHash;
+                if (!bNum && cached.block_number) bNum = cached.block_number;
+            }
+        }
+
+        let regDateStr = 'Confirmed';
+        let rawTs = record.timestamp || (record.existing_record && record.existing_record.timestamp);
+        if (rawTs) {
+            if (typeof rawTs === 'string') {
+                const num = Number(rawTs);
+                if (!isNaN(num) && num > 0) rawTs = num;
+            }
+            if (typeof rawTs === 'number') {
+                if (rawTs < 1e12) rawTs = rawTs * 1000;
+                regDateStr = new Date(rawTs).toLocaleString();
+            } else {
+                const d = new Date(rawTs);
+                if (!isNaN(d.getTime())) regDateStr = d.toLocaleString();
+            }
+        }
 
         const details = [
             { label: 'Image Hash', value: hash, class: 'hash' },
@@ -849,9 +875,16 @@ document.addEventListener('DOMContentLoaded', () => {
                     ? `<a href="https://sepolia.etherscan.io/address/${ownerAddr}" target="_blank" rel="noopener noreferrer" style="color: var(--primary); text-decoration: underline; font-family: monospace;">${ownerAddr}</a>` 
                     : 'N/A'
             },
-            { label: 'Registration Date', value: record.timestamp ? (new Date(record.timestamp).toLocaleString()) : 'Confirmed' },
+            { label: 'Registration Date', value: regDateStr },
             { label: 'Status', value: '<span style="color: #34c759; font-weight: 600;">Active & Verified</span>' }
         ];
+
+        if (bNum) {
+            details.push({
+                label: 'Block Number',
+                value: bNum
+            });
+        }
 
         if (txHash) {
             details.push({
@@ -1071,8 +1104,34 @@ document.addEventListener('DOMContentLoaded', () => {
             </div>
         `;
 
-        const txHash = record.transaction_hash || (record.existing_record && record.existing_record.transaction_hash) || '';
-        const bHash = record.block_hash || record.blockHash || (record.existing_record && record.existing_record.block_hash) || '';
+        let txHash = record.transaction_hash || (record.existing_record && (record.existing_record.transaction_hash || record.existing_record.tx_hash)) || '';
+        let bHash = record.block_hash || record.blockHash || (record.existing_record && (record.existing_record.block_hash || record.existing_record.blockHash)) || '';
+        let bNum = record.block_number || record.blockNumber || (record.existing_record && record.existing_record.block_number) || '';
+
+        if (typeof StateManager !== 'undefined') {
+            const cached = StateManager.getImage(hash);
+            if (cached) {
+                if (!txHash && cached.transaction_hash) txHash = cached.transaction_hash;
+                if (!bHash && (cached.block_hash || cached.blockHash)) bHash = cached.block_hash || cached.blockHash;
+                if (!bNum && cached.block_number) bNum = cached.block_number;
+            }
+        }
+
+        let regDateStr = 'Confirmed';
+        let rawTs = record.timestamp || (record.existing_record && record.existing_record.timestamp);
+        if (rawTs) {
+            if (typeof rawTs === 'string') {
+                const num = Number(rawTs);
+                if (!isNaN(num) && num > 0) rawTs = num;
+            }
+            if (typeof rawTs === 'number') {
+                if (rawTs < 1e12) rawTs = rawTs * 1000;
+                regDateStr = new Date(rawTs).toLocaleString();
+            } else {
+                const d = new Date(rawTs);
+                if (!isNaN(d.getTime())) regDateStr = d.toLocaleString();
+            }
+        }
 
         const details = [
             { label: 'Image Hash', value: hash, class: 'hash' },
@@ -1083,9 +1142,16 @@ document.addEventListener('DOMContentLoaded', () => {
                     ? `<a href="https://sepolia.etherscan.io/address/${ownerAddr}" target="_blank" rel="noopener noreferrer" style="color: var(--primary); text-decoration: underline; font-family: monospace;">${ownerAddr}</a>` 
                     : 'N/A'
             },
-            { label: 'Registration Date', value: record.timestamp ? (new Date(record.timestamp).toLocaleString()) : 'Confirmed' },
+            { label: 'Registration Date', value: regDateStr },
             { label: 'Status', value: '<span style="color: #34c759; font-weight: 600;">Active & Verified</span>' }
         ];
+
+        if (bNum) {
+            details.push({
+                label: 'Block Number',
+                value: bNum
+            });
+        }
 
         if (txHash) {
             details.push({

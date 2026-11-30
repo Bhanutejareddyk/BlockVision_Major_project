@@ -237,6 +237,9 @@ class LocalLedger:
         if not block:
             return {'exists': False, 'isRevoked': False, 'error': 'Image not registered'}
         cid = block.get('ipfs_cid', '')
+        b_hash = block.get('block_hash') or self._block_hash(block)
+        tx_hash = block.get('transaction_hash') or block.get('tx_hash') or ''
+        b_num = block.get('block_number') or block.get('index') or 1
         return {
             'exists': True,
             'image_hash': block['image_hash'],
@@ -247,7 +250,12 @@ class LocalLedger:
             'ipfs_cid': cid,
             'ipfsCID': cid,
             'ipfsUrl': f"https://gateway.pinata.cloud/ipfs/{cid}" if cid else "",
-            'isRevoked': bool(block.get('isRevoked', False))
+            'isRevoked': bool(block.get('isRevoked', False)),
+            'block_hash': b_hash,
+            'blockHash': b_hash,
+            'block_number': b_num,
+            'transaction_hash': tx_hash,
+            'tx_hash': tx_hash
         }
 
     def verify_image(self, image_hash):
