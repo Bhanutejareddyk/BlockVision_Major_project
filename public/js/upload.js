@@ -841,12 +841,16 @@ document.addEventListener('DOMContentLoaded', () => {
         let bHash = record.block_hash || record.blockHash || (record.existing_record && (record.existing_record.block_hash || record.existing_record.blockHash)) || '';
         let bNum = record.block_number || record.blockNumber || (record.existing_record && record.existing_record.block_number) || '';
 
-        if (typeof StateManager !== 'undefined') {
-            const cached = StateManager.getImage(hash);
-            if (cached) {
-                if (!txHash && cached.transaction_hash) txHash = cached.transaction_hash;
-                if (!bHash && (cached.block_hash || cached.blockHash)) bHash = cached.block_hash || cached.blockHash;
-                if (!bNum && cached.block_number) bNum = cached.block_number;
+        if (typeof StateManager !== 'undefined' && typeof StateManager.getImage === 'function') {
+            try {
+                const cached = StateManager.getImage(hash);
+                if (cached) {
+                    if (!txHash && cached.transaction_hash) txHash = cached.transaction_hash;
+                    if (!bHash && (cached.block_hash || cached.blockHash)) bHash = cached.block_hash || cached.blockHash;
+                    if (!bNum && cached.block_number) bNum = cached.block_number;
+                }
+            } catch (smErr) {
+                console.warn('[StateManager] lookup error:', smErr);
             }
         }
 
@@ -946,7 +950,10 @@ document.addEventListener('DOMContentLoaded', () => {
             historyBtn.className = 'btn btn-primary';
             historyBtn.textContent = 'View in History';
             historyBtn.style.textDecoration = 'none';
-            resultCard.querySelector('.result-actions').prepend(historyBtn);
+            const actionsContainer = resultCard ? resultCard.querySelector('.result-actions') : null;
+            if (actionsContainer) {
+                actionsContainer.prepend(historyBtn);
+            }
         }
 
         Utils.showToast('Already Registered', 'This image is already permanently recorded on the blockchain.', 'info');
@@ -1043,180 +1050,6 @@ document.addEventListener('DOMContentLoaded', () => {
             historyBtn.style.textDecoration = 'none';
             resultCard.querySelector('.result-actions').prepend(historyBtn);
         }
-
-        resultCard.style.display = 'block';
-        resultCard.scrollIntoView({ behavior: 'smooth' });
-    }
-
-    // Display already registered card (Case B: graceful duplicate handling)
-    function displayAlreadyRegistered(record) {
-        if (!record) return;
-        resultTitle.textContent = 'Already Registered';
-        resultTitle.style.color = 'var(--text-color)';
-
-        const ownerAddr = record.owner || (record.existing_record && record.existing_record.owner) || '';
-        const shortOwner = (ownerAddr && ownerAddr.startsWith('0x')) ? `${ownerAddr.slice(0, 6)}...${ownerAddr.slice(-4)}` : ownerAddr;
-        
-        resultMessage.innerHTML = `<span style="color: #ff9500; font-weight: 600;">This photo is already registered on the blockchain.</span> Record belongs to ${shortOwner ? `<span style="font-family: monospace;">${shortOwner}</span>` : 'registered owner'}.`;
-
-        resultIcon.innerHTML = `
-            <svg viewBox="0 0 24 24" fill="none" stroke="#ff9500" stroke-width="2">
-                <circle cx="12" cy="12" r="10"/>
-                <line x1="12" y1="8" x2="12" y2="12"/>
-                <line x1="12" y1="16" x2="12.01" y2="16"/>
-            </svg>
-        `;
-        resultIcon.classList.remove('error');
-        resultIcon.classList.remove('success');
-
-        const apiBase = (typeof getApiBase === 'function') ? getApiBase() : (typeof API_BASE !== 'undefined' ? API_BASE : '');
-        const hash = record.image_hash || record.imageHash;
-        const cid = record.ipfsCID || record.ipfs_cid || (record.existing_record && record.existing_record.ipfsCID) || '';
-        const origUrl = cid ? `https://gateway.pinata.cloud/ipfs/${cid}` : `${apiBase}/api/image/${encodeURIComponent(hash)}`;
-        const wmUrl = `${apiBase}/api/watermark/${encodeURIComponent(hash)}`;
-
-        const previewHtml = `
-            <div class="watermark-preview-banner" style="margin-bottom: 20px; background: rgba(255, 149, 0, 0.06); border: 1px solid rgba(255, 149, 0, 0.25); border-radius: 16px; padding: 16px;">
-                <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 12px;">
-                    <span style="font-weight: 600; font-size: 14px; color: var(--text-color); display: flex; align-items: center; gap: 8px;">
-                        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#ff9500" stroke-width="2"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
-                        Existing Blockchain Record Found
-                    </span>
-                    <span class="status-badge" style="background: rgba(255, 149, 0, 0.15); color: #ff9500; font-size: 11px; padding: 2px 8px; border-radius: 6px; font-weight: 600;">Duplicate Prevented</span>
-                </div>
-                <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 14px;">
-                    <div>
-                        <div style="font-size: 12px; color: var(--text-muted); margin-bottom: 6px;">Original Photo</div>
-                        <div style="width: 100%; height: 160px; border-radius: 10px; overflow: hidden; background: #0c1017; border: 1px solid var(--border-color); display: flex; align-items: center; justify-content: center;">
-                            <img src="${origUrl}" alt="Original" style="width: 100%; height: 100%; object-fit: contain;" onerror="this.onerror=null; this.src='${apiBase}/api/image/${encodeURIComponent(hash)}';" />
-                        </div>
-                    </div>
-                    <div>
-                        <div style="font-size: 12px; color: var(--primary); font-weight: 600; margin-bottom: 6px; display: flex; align-items: center; gap: 4px;">
-                            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
-                            Watermarked Copy
-                        </div>
-                        <div style="width: 100%; height: 160px; border-radius: 10px; overflow: hidden; background: #0c1017; border: 1px solid rgba(0,113,227,0.35); display: flex; align-items: center; justify-content: center;">
-                            <img src="${wmUrl}" alt="Watermarked Copy" style="width: 100%; height: 100%; object-fit: contain;" onerror="this.onerror=null; this.src='${apiBase}/api/watermark/${encodeURIComponent(hash)}';" />
-                        </div>
-                    </div>
-                </div>
-            </div>
-        `;
-
-        let txHash = record.transaction_hash || (record.existing_record && (record.existing_record.transaction_hash || record.existing_record.tx_hash)) || '';
-        let bHash = record.block_hash || record.blockHash || (record.existing_record && (record.existing_record.block_hash || record.existing_record.blockHash)) || '';
-        let bNum = record.block_number || record.blockNumber || (record.existing_record && record.existing_record.block_number) || '';
-
-        if (typeof StateManager !== 'undefined') {
-            const cached = StateManager.getImage(hash);
-            if (cached) {
-                if (!txHash && cached.transaction_hash) txHash = cached.transaction_hash;
-                if (!bHash && (cached.block_hash || cached.blockHash)) bHash = cached.block_hash || cached.blockHash;
-                if (!bNum && cached.block_number) bNum = cached.block_number;
-            }
-        }
-
-        let regDateStr = 'Confirmed';
-        let rawTs = record.timestamp || (record.existing_record && record.existing_record.timestamp);
-        if (rawTs) {
-            if (typeof rawTs === 'string') {
-                const num = Number(rawTs);
-                if (!isNaN(num) && num > 0) rawTs = num;
-            }
-            if (typeof rawTs === 'number') {
-                if (rawTs < 1e12) rawTs = rawTs * 1000;
-                regDateStr = new Date(rawTs).toLocaleString();
-            } else {
-                const d = new Date(rawTs);
-                if (!isNaN(d.getTime())) regDateStr = d.toLocaleString();
-            }
-        }
-
-        const details = [
-            { label: 'Image Hash', value: hash, class: 'hash' },
-            { label: 'Filename', value: record.filename || record.fileName || (record.existing_record && record.existing_record.filename) || 'asset.png' },
-            { 
-                label: 'Registered Owner', 
-                value: ownerAddr 
-                    ? `<a href="https://sepolia.etherscan.io/address/${ownerAddr}" target="_blank" rel="noopener noreferrer" style="color: var(--primary); text-decoration: underline; font-family: monospace;">${ownerAddr}</a>` 
-                    : 'N/A'
-            },
-            { label: 'Registration Date', value: regDateStr },
-            { label: 'Status', value: '<span style="color: #34c759; font-weight: 600;">Active & Verified</span>' }
-        ];
-
-        if (bNum) {
-            details.push({
-                label: 'Block Number',
-                value: bNum
-            });
-        }
-
-        if (txHash) {
-            details.push({
-                label: 'Transaction Hash',
-                value: txHash.startsWith('0x') ? `<a href="https://sepolia.etherscan.io/tx/${txHash}" target="_blank" rel="noopener noreferrer" style="color: var(--primary); text-decoration: underline;">${txHash}</a>` : txHash,
-                class: 'hash'
-            });
-        }
-
-        if (bHash) {
-            details.push({
-                label: 'Block Hash',
-                value: bHash,
-                class: 'hash'
-            });
-        }
-
-        if (cid) {
-            details.push({
-                label: 'IPFS Storage',
-                value: `<a href="https://gateway.pinata.cloud/ipfs/${cid}" target="_blank" rel="noopener noreferrer" style="color: var(--primary); font-family: monospace; text-decoration: underline;">${cid}</a>`
-            });
-        }
-
-        resultDetails.innerHTML = previewHtml + details.map(detail => `
-            <div class="detail-item">
-                <span class="detail-label">${detail.label}</span>
-                <span class="detail-value ${detail.class || ''}">${detail.value}</span>
-            </div>
-        `).join('');
-
-        if (downloadCertificate) {
-            downloadCertificate.style.display = 'inline-flex';
-            downloadCertificate.onclick = () => {
-                if (typeof CertificateGenerator !== 'undefined') {
-                    CertificateGenerator.downloadPDF(record);
-                } else {
-                    window.open(`${apiBase}/api/certificate/${hash}`, '_blank');
-                }
-            };
-        }
-        if (printCertificate) printCertificate.style.display = 'inline-flex';
-        
-        const downloadWatermarkedBtn = document.getElementById('downloadWatermarkedCopyBtn');
-        if (downloadWatermarkedBtn) {
-            downloadWatermarkedBtn.style.display = 'inline-flex';
-            downloadWatermarkedBtn.onclick = () => {
-                if (typeof window.downloadWatermarkedCopy === 'function') {
-                    window.downloadWatermarkedCopy(hash, record.filename);
-                }
-            };
-        }
-
-        let historyBtn = document.getElementById('duplicateViewHistoryBtn');
-        if (!historyBtn) {
-            historyBtn = document.createElement('a');
-            historyBtn.id = 'duplicateViewHistoryBtn';
-            historyBtn.href = '/history';
-            historyBtn.className = 'btn btn-primary';
-            historyBtn.textContent = 'View in History';
-            historyBtn.style.textDecoration = 'none';
-            resultCard.querySelector('.result-actions').prepend(historyBtn);
-        }
-
-        Utils.showToast('Already Registered', 'This image is already permanently recorded on the blockchain.', 'info');
 
         resultCard.style.display = 'block';
         resultCard.scrollIntoView({ behavior: 'smooth' });

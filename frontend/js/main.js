@@ -149,6 +149,21 @@ const StateManager = {
         }
     },
 
+    getImage(hash) {
+        if (!hash) return null;
+        try {
+            const target = hash.toLowerCase();
+            const all = this.getAllImages();
+            return all.find(item => {
+                const h1 = (item.image_hash || item.imageHash || '').toLowerCase();
+                return h1 === target;
+            }) || null;
+        } catch (e) {
+            console.warn('[StateManager] getImage error:', e);
+            return null;
+        }
+    },
+
     saveAllImages(images) {
         try {
             if (!Array.isArray(images)) return;
