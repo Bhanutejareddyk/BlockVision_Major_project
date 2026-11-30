@@ -621,3 +621,50 @@ document.addEventListener('DOMContentLoaded', async () => {
 // Export utilities and API for use in other scripts
 window.Utils = Utils;
 window.API = API;
+
+// Global helper for downloading watermarked copies with permanent DWT-DCT embed
+window.downloadWatermarkedCopy = async function(imageHash, filename) {
+    if (!imageHash) {
+        if (typeof Utils !== 'undefined' && Utils.showToast) {
+            Utils.showToast('Error', 'Image fingerprint is missing', 'error');
+        }
+        return;
+    }
+    const apiBase = (typeof getApiBase === 'function') ? getApiBase() : '';
+    const safeBase = filename ? filename.replace(/\.[^/.]+$/, "") : imageHash.substring(0, 10);
+    const downloadFilename = `${safeBase}_watermarked.png`;
+    
+    if (typeof Utils !== 'undefined' && Utils.showToast) {
+        Utils.showToast('Downloading', 'Preparing watermarked copy...', 'info');
+    }
+    
+    const downloadUrl = `${apiBase}/api/watermark/download/${encodeURIComponent(imageHash)}`;
+    
+    try {
+        const response = await fetch(downloadUrl);
+        if (!response.ok) {
+            throw new Error(`Server returned status ${response.status}`);
+        }
+        const blob = await response.blob();
+        const blobUrl = window.URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = blobUrl;
+        a.download = downloadFilename;
+        document.body.appendChild(a);
+        a.click();
+        document.body.removeChild(a);
+        setTimeout(() => window.URL.revokeObjectURL(blobUrl), 2000);
+        if (typeof Utils !== 'undefined' && Utils.showToast) {
+            Utils.showToast('Downloaded!', `Saved as ${downloadFilename}`, 'success');
+        }
+    } catch (err) {
+        console.warn('Fetch blob download error, triggering fallback direct download:', err);
+        const a = document.createElement('a');
+        a.href = downloadUrl;
+        a.download = downloadFilename;
+        a.target = '_blank';
+        document.body.appendChild(a);
+        a.click();
+        document.body.removeChild(a);
+    }
+};

@@ -517,7 +517,60 @@ document.addEventListener('DOMContentLoaded', async () => {
         const image = allImages.find(img => img.image_hash === imageHash);
         if (!image) return;
         
+        const apiBase = (typeof getApiBase === 'function') ? getApiBase() : '';
+        const cid = image.ipfsCID || image.ipfs_cid || '';
+        const origImgUrl = cid 
+            ? `https://gateway.pinata.cloud/ipfs/${cid}` 
+            : `${apiBase}/api/image/${encodeURIComponent(image.image_hash)}`;
+        const wmImgUrl = `${apiBase}/api/watermark/${encodeURIComponent(image.image_hash)}`;
+        const safeFilename = (image.filename || image.image_hash || 'photo').replace(/'/g, "\\'");
+
         modalBody.innerHTML = `
+            <!-- Visual Comparison: Original vs Watermarked -->
+            <div class="watermark-comparison-section" style="margin-bottom: 20px; background: rgba(0, 0, 0, 0.03); border: 1px solid var(--border-color); border-radius: 16px; padding: 14px;">
+                <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 12px;">
+                    <div style="font-weight: 600; font-size: 13px; color: var(--text-color); display: flex; align-items: center; gap: 6px;">
+                        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="M21 15l-5-5L5 21"/></svg>
+                        <span>Visual Comparison</span>
+                    </div>
+                    <span class="status-badge verified" style="font-size: 11px; padding: 2px 8px;">DWT-DCT Watermark</span>
+                </div>
+                <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 14px;">
+                    <!-- Original Image Card -->
+                    <div style="display: flex; flex-direction: column; gap: 6px;">
+                        <div style="display: flex; justify-content: space-between; align-items: center; font-size: 12px; color: var(--text-muted);">
+                            <span>Original Registered</span>
+                            <span style="font-size: 10px; background: rgba(0,0,0,0.06); padding: 2px 6px; border-radius: 4px;">Clean Raw</span>
+                        </div>
+                        <div style="position: relative; width: 100%; height: 160px; border-radius: 10px; overflow: hidden; background: #0c1017; border: 1px solid var(--border-color); display: flex; align-items: center; justify-content: center;">
+                            <img src="${origImgUrl}" 
+                                 alt="Original Image" 
+                                 style="width: 100%; height: 100%; object-fit: contain;" 
+                                 onerror="this.onerror=null; this.src='${apiBase}/api/image/${encodeURIComponent(image.image_hash)}';" 
+                                 loading="lazy" />
+                        </div>
+                    </div>
+                    <!-- Watermarked Copy Card -->
+                    <div style="display: flex; flex-direction: column; gap: 6px;">
+                        <div style="display: flex; justify-content: space-between; align-items: center; font-size: 12px; color: var(--primary); font-weight: 600;">
+                            <span style="display: inline-flex; align-items: center; gap: 4px;">
+                                <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
+                                Watermarked Copy
+                            </span>
+                            <span style="font-size: 10px; background: rgba(0, 113, 227, 0.1); color: var(--primary); padding: 2px 6px; border-radius: 4px;">Permanent Watermark</span>
+                        </div>
+                        <div style="position: relative; width: 100%; height: 160px; border-radius: 10px; overflow: hidden; background: #0c1017; border: 1px solid rgba(0, 113, 227, 0.35); display: flex; align-items: center; justify-content: center;">
+                            <img src="${wmImgUrl}" 
+                                 alt="Watermarked Copy" 
+                                 style="width: 100%; height: 100%; object-fit: contain;" 
+                                 onerror="this.onerror=null; this.src='${apiBase}/api/watermark/${encodeURIComponent(image.image_hash)}';" 
+                                 loading="lazy" />
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Metadata Details -->
             <div class="modal-detail-item">
                 <div class="modal-detail-label">Fingerprint (SHA-256)</div>
                 <div class="modal-detail-value mono">
@@ -552,8 +605,8 @@ document.addEventListener('DOMContentLoaded', async () => {
             <div class="modal-detail-item">
                 <div class="modal-detail-label">IPFS Storage</div>
                 <div class="modal-detail-value mono">
-                    ${(image.ipfsCID || image.ipfs_cid) 
-                        ? `<a href="${image.ipfsUrl || `https://gateway.pinata.cloud/ipfs/${image.ipfsCID || image.ipfs_cid}`}" target="_blank" rel="noopener noreferrer" style="color: var(--primary); text-decoration: underline;">${image.ipfsCID || image.ipfs_cid}</a>` 
+                    ${cid 
+                        ? `<a href="${image.ipfsUrl || `https://gateway.pinata.cloud/ipfs/${cid}`}" target="_blank" rel="noopener noreferrer" style="color: var(--primary); text-decoration: underline;">${cid}</a>` 
                         : 'Not uploaded'}
                 </div>
             </div>
@@ -565,22 +618,21 @@ document.addEventListener('DOMContentLoaded', async () => {
                         : '<span class="status-badge verified">Verified on blockchain (Active)</span>'}
                 </div>
             </div>
-            <div class="modal-detail-item" style="margin-top: 14px; padding-top: 10px; border-top: 1px solid var(--border-color); display: flex; gap: 10px; flex-wrap: wrap;">
+            <div class="modal-detail-item" style="margin-top: 16px; padding-top: 14px; border-top: 1px solid var(--border-color); display: flex; gap: 10px; flex-wrap: wrap;">
                 <button type="button" 
                         onclick="window.downloadCertificate('${image.image_hash}')" 
                         class="btn btn-primary" 
-                        style="display: inline-flex; align-items: center; gap: 6px; padding: 6px 14px; font-size: 13px;">
+                        style="display: inline-flex; align-items: center; gap: 6px; padding: 8px 16px; font-size: 13px;">
                     <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
                     Download Certificate (PDF)
                 </button>
-                <a href="${(typeof getApiBase === 'function' ? getApiBase() : '')}${image.watermarkedUrl || `/api/image/${image.image_hash}_robust.png`}" 
-                   target="_blank" 
-                   download="${image.image_hash || 'image'}_robust.png" 
-                   class="btn btn-secondary" 
-                   style="display: inline-flex; align-items: center; gap: 6px; padding: 6px 14px; font-size: 13px; text-decoration: none;">
-                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+                <button type="button" 
+                        onclick="window.downloadWatermarkedCopy('${image.image_hash}', '${safeFilename}')" 
+                        class="btn btn-secondary" 
+                        style="display: inline-flex; align-items: center; gap: 6px; padding: 8px 16px; font-size: 13px; cursor: pointer;">
+                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
                     Download Watermarked Copy
-                </a>
+                </button>
             </div>
         `;
         

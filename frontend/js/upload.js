@@ -54,6 +54,7 @@ document.addEventListener('DOMContentLoaded', () => {
     const resultMessage = document.getElementById('resultMessage');
     const resultDetails = document.getElementById('resultDetails');
     const downloadCertificate = document.getElementById('downloadCertificate');
+    const downloadWatermarkedCopyBtn = document.getElementById('downloadWatermarkedCopyBtn');
     const printCertificate = document.getElementById('printCertificate');
     const uploadAnother = document.getElementById('uploadAnother');
     const batchModeOption = document.getElementById('batchModeOption');
@@ -384,8 +385,10 @@ document.addEventListener('DOMContentLoaded', () => {
         }
         registerBtn.style.display = 'none';
         progressBar.style.display = 'none';
-        if (downloadCertificate) downloadCertificate.style.display = 'inline-flex';
-        if (printCertificate) printCertificate.style.display = 'inline-flex';
+        if (downloadCertificate) downloadCertificate.style.display = 'none';
+        if (printCertificate) printCertificate.style.display = 'none';
+        if (downloadWatermarkedCopyBtn) downloadWatermarkedCopyBtn.style.display = 'none';
+        if (downloadWatermarkedCopyBtn) downloadWatermarkedCopyBtn.style.display = 'none';
         const histBtn = document.getElementById('batchViewHistoryBtn');
         if (histBtn) histBtn.remove();
     }
@@ -603,6 +606,41 @@ document.addEventListener('DOMContentLoaded', () => {
         resultIcon.classList.remove('error');
         resultIcon.classList.add('success');
 
+        const apiBase = (typeof getApiBase === 'function') ? getApiBase() : (typeof API_BASE !== 'undefined' ? API_BASE : '');
+        const origUrl = data.ipfsCID 
+            ? `https://gateway.pinata.cloud/ipfs/${data.ipfsCID}` 
+            : `${apiBase}/api/image/${encodeURIComponent(data.image_hash)}`;
+        const wmUrl = `${apiBase}/api/watermark/${encodeURIComponent(data.image_hash)}`;
+
+        const previewHtml = `
+            <div class="watermark-preview-banner" style="margin-bottom: 20px; background: rgba(0, 113, 227, 0.05); border: 1px solid rgba(0, 113, 227, 0.2); border-radius: 16px; padding: 16px;">
+                <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 12px;">
+                    <span style="font-weight: 600; font-size: 14px; color: var(--text-color); display: flex; align-items: center; gap: 8px;">
+                        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="var(--primary)" stroke-width="2"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><circle cx="12" cy="11" r="3"/></svg>
+                        Protected Watermark Embedded
+                    </span>
+                    <span class="status-badge verified" style="font-size: 11px; padding: 2px 8px;">DWT-DCT Provenance</span>
+                </div>
+                <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 14px;">
+                    <div>
+                        <div style="font-size: 12px; color: var(--text-muted); margin-bottom: 6px;">Original Photo (Clean)</div>
+                        <div style="width: 100%; height: 160px; border-radius: 10px; overflow: hidden; background: #0c1017; border: 1px solid var(--border-color); display: flex; align-items: center; justify-content: center;">
+                            <img src="${origUrl}" alt="Original" style="width: 100%; height: 100%; object-fit: contain;" onerror="this.onerror=null; this.src='${apiBase}/api/image/${encodeURIComponent(data.image_hash)}';" />
+                        </div>
+                    </div>
+                    <div>
+                        <div style="font-size: 12px; color: var(--primary); font-weight: 600; margin-bottom: 6px; display: flex; align-items: center; gap: 4px;">
+                            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
+                            Watermarked Copy
+                        </div>
+                        <div style="width: 100%; height: 160px; border-radius: 10px; overflow: hidden; background: #0c1017; border: 1px solid rgba(0,113,227,0.35); display: flex; align-items: center; justify-content: center;">
+                            <img src="${wmUrl}" alt="Watermarked Copy" style="width: 100%; height: 100%; object-fit: contain;" onerror="this.onerror=null; this.src='${apiBase}/api/watermark/${encodeURIComponent(data.image_hash)}';" />
+                        </div>
+                    </div>
+                </div>
+            </div>
+        `;
+
         const details = [
             { label: 'Image Hash', value: data.image_hash, class: 'hash' },
             { label: 'Filename', value: data.filename },
@@ -642,7 +680,7 @@ document.addEventListener('DOMContentLoaded', () => {
             });
         }
 
-        resultDetails.innerHTML = details.map(detail => `
+        resultDetails.innerHTML = previewHtml + details.map(detail => `
             <div class="detail-item">
                 <span class="detail-label">${detail.label}</span>
                 <span class="detail-value ${detail.class || ''}">${detail.value}</span>
@@ -651,6 +689,17 @@ document.addEventListener('DOMContentLoaded', () => {
 
         if (downloadCertificate) downloadCertificate.style.display = 'inline-flex';
         if (printCertificate) printCertificate.style.display = 'inline-flex';
+        if (downloadWatermarkedCopyBtn) {
+            downloadWatermarkedCopyBtn.style.display = 'inline-flex';
+            downloadWatermarkedCopyBtn.onclick = () => {
+                if (typeof window.downloadWatermarkedCopy === 'function') {
+                    window.downloadWatermarkedCopy(data.image_hash, data.filename);
+                } else {
+                    const fallbackUrl = `${apiBase}/api/watermark/download/${encodeURIComponent(data.image_hash)}`;
+                    window.open(fallbackUrl, '_blank');
+                }
+            };
+        }
 
         resultCard.style.display = 'block';
         resultCard.scrollIntoView({ behavior: 'smooth' });
@@ -732,6 +781,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
         if (downloadCertificate) downloadCertificate.style.display = 'none';
         if (printCertificate) printCertificate.style.display = 'none';
+        if (downloadWatermarkedCopyBtn) downloadWatermarkedCopyBtn.style.display = 'none';
 
         let historyBtn = document.getElementById('batchViewHistoryBtn');
         if (!historyBtn) {
