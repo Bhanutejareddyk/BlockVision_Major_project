@@ -365,7 +365,7 @@ def register_on_blockchain():
                     try:
                         short_wallet = f"{user_wallet[:6]}...{user_wallet[-4:]}" if len(user_wallet) > 10 else user_wallet
                         short_hash = image_hash[:8]
-                        robust_text = f"BlockVision • {short_wallet} • {short_hash}"
+                        robust_text = f"BlockVision | {short_wallet} | {short_hash}"
                         robust_path = os.path.join(Config.UPLOAD_FOLDER, f"{image_hash}_robust.png")
                         SteganographyHandler.embed_robust_watermark(target, robust_path, robust_text)
                     except Exception as rob_err:
@@ -482,7 +482,7 @@ def upload_and_register():
                 try:
                     short_wallet = f"{user_wallet[:6]}...{user_wallet[-4:]}" if len(user_wallet) > 10 else user_wallet
                     short_hash = image_hash[:8]
-                    robust_text = f"BlockVision • {short_wallet} • {short_hash}"
+                    robust_text = f"BlockVision | {short_wallet} | {short_hash}"
                     robust_path = os.path.join(Config.UPLOAD_FOLDER, f"{image_hash}_robust.png")
                     SteganographyHandler.embed_robust_watermark(target, robust_path, robust_text)
                 except Exception as rob_err:

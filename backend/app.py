@@ -305,7 +305,7 @@ def ensure_watermarked_image(image_hash):
         # Generate robust watermark
         short_owner = f"{meta_owner[:6]}...{meta_owner[-4:]}" if len(meta_owner) > 12 else meta_owner
         short_hash = clean_hash[:8]
-        watermark_text = f"BlockVision • {short_owner} • {short_hash}"
+        watermark_text = f"BlockVision | {short_owner} | {short_hash}"
         SteganographyHandler.embed_robust_watermark(orig_path, robust_path, watermark_text)
         return robust_path
 

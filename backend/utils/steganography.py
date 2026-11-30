@@ -124,8 +124,8 @@ class SteganographyHandler:
                 font_size = max(14, w // 25)
                 font = _get_font(font_size)
 
-                # Format pattern text: "BlockVision • 0x... • <hash>"
-                watermark_text = text or "BlockVision • Authenticated on Sepolia"
+                # Format pattern text: "BlockVision | 0x... | <hash>"
+                watermark_text = (text or "BlockVision | Authenticated on Sepolia").replace("•", "|").replace("â€¢", "|")
 
                 # Calculate text dimensions
                 try:
