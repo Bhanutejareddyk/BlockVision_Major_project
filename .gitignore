@@ -77,3 +77,8 @@ backend/data/
 # Vercel local build artifacts
 .vercel/
 
+# Node & Frontend
+node_modules/
+react-frontend/node_modules/
+react-frontend/dist/
+
