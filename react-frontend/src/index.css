@@ -167,6 +167,20 @@ button {
   border: 1px solid rgba(56, 189, 248, 0.25);
 }
 
+/* Responsive Utilities */
+.mobile-only {
+  display: none !important;
+}
+
+@media (max-width: 900px) {
+  .desktop-only {
+    display: none !important;
+  }
+  .mobile-only {
+    display: flex !important;
+  }
+}
+
 /* Custom Animations */
 @keyframes fadeIn {
   from { opacity: 0; transform: translateY(6px); }
@@ -176,3 +190,13 @@ button {
 .fade-in {
   animation: fadeIn 0.3s ease-out forwards;
 }
+
+@keyframes spin {
+  from { transform: rotate(0deg); }
+  to { transform: rotate(360deg); }
+}
+
+.spin {
+  animation: spin 1s linear infinite;
+}
+

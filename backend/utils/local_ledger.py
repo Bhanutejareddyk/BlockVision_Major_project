@@ -55,10 +55,28 @@ class LocalLedger:
 
     def _load(self):
         if not os.path.exists(self.path):
+            seed_path = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'data', 'seed_ledger.json')
+            if os.path.exists(seed_path):
+                try:
+                    with open(seed_path, 'r', encoding='utf-8') as f:
+                        data = json.load(f)
+                    if isinstance(data, list) and data:
+                        self._save(data)
+                        return data
+                except Exception:
+                    pass
             return []
         try:
             with open(self.path, 'r', encoding='utf-8') as f:
                 data = json.load(f)
+            if not data or not isinstance(data, list):
+                seed_path = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'data', 'seed_ledger.json')
+                if os.path.exists(seed_path):
+                    with open(seed_path, 'r', encoding='utf-8') as sf:
+                        seed_data = json.load(sf)
+                    if isinstance(seed_data, list) and seed_data:
+                        self._save(seed_data)
+                        return seed_data
             return data if isinstance(data, list) else []
         except (OSError, ValueError):
             return []

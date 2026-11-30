@@ -151,13 +151,15 @@ export const Navbar = () => {
               display: 'flex',
               alignItems: 'center',
               gap: '6px',
-              padding: '6px 10px',
+              padding: '6px 12px',
               borderRadius: '20px',
               background: 'rgba(16, 185, 129, 0.1)',
               border: '1px solid rgba(16, 185, 129, 0.25)',
               fontSize: '11px',
               fontWeight: '600',
-              color: '#34d399'
+              color: '#34d399',
+              whiteSpace: 'nowrap',
+              flexShrink: 0
             }}
           >
             <span
@@ -174,7 +176,7 @@ export const Navbar = () => {
 
           {/* User Auth Info */}
           {isLoggedIn ? (
-            <div style={{ position: 'relative' }}>
+            <div style={{ position: 'relative', flexShrink: 0 }}>
               <button
                 onClick={() => setDropdownOpen(!dropdownOpen)}
                 style={{
@@ -187,7 +189,8 @@ export const Navbar = () => {
                   border: '1px solid var(--border-color)',
                   color: '#fff',
                   fontSize: '13px',
-                  fontWeight: '500'
+                  fontWeight: '500',
+                  whiteSpace: 'nowrap'
                 }}
               >
                 {loginType === 'wallet' ? (
