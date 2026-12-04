@@ -127,12 +127,43 @@
 .search-input {
     width: 100%;
     min-height: 40px;
-    padding: 0 14px 0 38px;
+    padding: 0 36px 0 38px;
     border-radius: var(--radius-sm);
     border: 1px solid transparent;
     background: var(--fill);
     font-size: 16px;
     transition: border-color 0.2s var(--ease), box-shadow 0.2s var(--ease);
+}
+
+.search-input::-webkit-search-cancel-button {
+    -webkit-appearance: none;
+    appearance: none;
+}
+
+.search-clear-btn {
+    position: absolute;
+    right: 8px;
+    top: 50%;
+    transform: translateY(-50%);
+    width: 24px;
+    height: 24px;
+    border-radius: 50%;
+    display: grid;
+    place-items: center;
+    background: var(--separator-strong);
+    color: var(--text);
+    font-size: 16px;
+    line-height: 1;
+    transition: background 0.15s var(--ease);
+}
+
+.search-clear-btn[hidden] {
+    display: none;
+}
+
+.search-clear-btn:hover {
+    background: var(--text-3);
+    color: var(--surface);
 }
 
 .search-input::placeholder {
@@ -186,6 +217,13 @@
     padding: 18px 24px;
 }
 
+.table-title-group {
+    display: flex;
+    align-items: baseline;
+    gap: 10px;
+    flex-wrap: wrap;
+}
+
 .table-title {
     display: flex;
     align-items: center;
@@ -193,6 +231,12 @@
     font-size: 19px;
     font-weight: 600;
     letter-spacing: -0.02em;
+}
+
+.table-count {
+    font-size: 13px;
+    font-weight: 500;
+    color: var(--text-2);
 }
 
 .table-title .icon {
