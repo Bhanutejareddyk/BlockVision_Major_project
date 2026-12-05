@@ -74,10 +74,7 @@ document.addEventListener('DOMContentLoaded', async () => {
     }
     updateSearchControls();
 
-    // Initialize
-    await init();
-
-    // Event Listeners
+    // Event Listeners (attach before async init so controls work immediately on cached data)
     refreshHistoryBtn.addEventListener('click', () => loadHistory());
     searchInput.addEventListener('input', handleSearch);
     searchInput.addEventListener('search', handleSearch);
@@ -111,6 +108,9 @@ document.addEventListener('DOMContentLoaded', async () => {
         userAddress = null;
         loadHistory();
     });
+
+    // Initialize
+    await init();
 
     // Initialize function
     async function init() {
