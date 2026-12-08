@@ -9,8 +9,8 @@
 </head>
 <body class="admin-body">
 
-    <!-- Protected Admin Authentication Gate -->
-    <div id="adminAuthScreen" class="adm-auth-wrap">
+    <!-- Protected Admin Authentication Gate (hidden while admin login is disabled) -->
+    <div id="adminAuthScreen" class="adm-auth-wrap" style="display: none;">
         <div class="adm-auth-card">
             <div class="adm-brand">
                 <span>BlockVision-2.0</span>
@@ -61,7 +61,7 @@
     </div>
 
     <!-- Main Control Centre Shell -->
-    <div id="adminShell" class="adm-shell" style="display: none;">
+    <div id="adminShell" class="adm-shell" style="display: flex;">
         <aside id="admSidebar" class="adm-sidebar">
             <div style="padding: 6px 12px 12px; border-bottom: 1px solid var(--adm-border); margin-bottom: 6px;">
                 <div class="adm-brand" style="font-size: 15px;">

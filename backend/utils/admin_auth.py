@@ -221,14 +221,28 @@ def decode_admin_jwt(token: str):
 
 def require_admin(permission=None):
     """
-    Decorator enforcing strict Admin JWT authentication and RBAC permission checks.
-    Normal user JWTs are always rejected with 401/403.
+    Decorator for Admin API routes.
+    Note: Admin login is currently bypassed by default (ADMIN_REQUIRE_LOGIN=false)
+    per user request so /admin opens directly without a login screen.
+    Set ADMIN_REQUIRE_LOGIN=true in environment variables to re-enable strict JWT enforcement.
     """
     def decorator(f):
         @wraps(f)
         def wrapper(*args, **kwargs):
+            require_login = os.getenv("ADMIN_REQUIRE_LOGIN", "false").strip().lower() == "true"
             auth_header = request.headers.get("Authorization", "")
             if not auth_header.startswith("Bearer "):
+                if not require_login:
+                    g.admin = {
+                        "admin_id": "adm_direct",
+                        "username": "superadmin",
+                        "email": "superadmin@blockvision.local",
+                        "role": "super_admin",
+                        "is_active": 1,
+                        "mfa_enabled": 0
+                    }
+                    g.admin_permissions = sorted(ROLE_PERMISSIONS["super_admin"])
+                    return f(*args, **kwargs)
                 return jsonify({"success": False, "error": "Admin authentication required"}), 401
 
             token = auth_header.split(" ", 1)[1].strip()
