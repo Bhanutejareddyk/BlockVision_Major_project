@@ -30,7 +30,7 @@
     }
 
     async function adminFetch(path, options = {}) {
-        const token = sessionStorage.getItem(TOKEN_KEY) || '';
+        const token = localStorage.getItem(TOKEN_KEY) || sessionStorage.getItem(TOKEN_KEY) || '';
         const headers = Object.assign({ 'Content-Type': 'application/json' }, options.headers || {});
         if (token) headers['Authorization'] = `Bearer ${token}`;
         const res = await fetch(`${apiBase}${path}`, { ...options, headers });
@@ -44,6 +44,16 @@
         return data;
     }
 
+    function saveAdminToken(tok) {
+        localStorage.setItem(TOKEN_KEY, tok);
+        sessionStorage.setItem(TOKEN_KEY, tok);
+    }
+
+    function clearAdminToken() {
+        localStorage.removeItem(TOKEN_KEY);
+        sessionStorage.removeItem(TOKEN_KEY);
+    }
+
     function openModal(title, html) {
         document.getElementById('admModalTitle').textContent = title;
         document.getElementById('admModalBody').innerHTML = html;
@@ -55,7 +65,7 @@
     }
 
     async function initAuth() {
-        const token = sessionStorage.getItem(TOKEN_KEY);
+        const token = localStorage.getItem(TOKEN_KEY) || sessionStorage.getItem(TOKEN_KEY);
         if (token) {
             try {
                 const me = await adminFetch('/api/admin/auth/me');
@@ -63,7 +73,7 @@
                 showShell();
                 return;
             } catch {
-                sessionStorage.removeItem(TOKEN_KEY);
+                clearAdminToken();
             }
         }
 
@@ -116,7 +126,7 @@
                 method: 'POST',
                 body: JSON.stringify({ username, password, mfa_code })
             });
-            sessionStorage.setItem(TOKEN_KEY, res.token);
+            saveAdminToken(res.token);
             currentAdmin = res.admin;
             showShell();
         } catch (err) {
@@ -124,6 +134,38 @@
                 document.getElementById('mfaCodeWrap').style.display = 'block';
             }
             errEl.textContent = err.message;
+            errEl.style.display = 'block';
+        }
+    });
+
+    document.getElementById('admMetaMaskBtn').addEventListener('click', async () => {
+        const errEl = document.getElementById('admAuthError');
+        errEl.style.display = 'none';
+        try {
+            if (!window.ethereum) {
+                throw new Error('MetaMask extension not detected in this browser. Use Username & Password above.');
+            }
+            const accounts = await window.ethereum.request({ method: 'eth_requestAccounts' });
+            const walletAddress = accounts && accounts[0];
+            if (!walletAddress) throw new Error('No MetaMask account selected.');
+
+            const nRes = await adminFetch('/api/admin/auth/wallet-nonce', {
+                method: 'POST',
+                body: JSON.stringify({ walletAddress })
+            });
+            const signature = await window.ethereum.request({
+                method: 'personal_sign',
+                params: [nRes.message, walletAddress]
+            });
+            const lRes = await adminFetch('/api/admin/auth/wallet-login', {
+                method: 'POST',
+                body: JSON.stringify({ walletAddress, nonce: nRes.nonce, signature })
+            });
+            saveAdminToken(lRes.token);
+            currentAdmin = lRes.admin;
+            showShell();
+        } catch (err) {
+            errEl.textContent = err.message || 'MetaMask Admin Login failed';
             errEl.style.display = 'block';
         }
     });
@@ -411,20 +453,48 @@
     document.getElementById('admMobileBtn').addEventListener('click', () => document.getElementById('admSidebar').classList.toggle('open'));
     document.getElementById('admRefreshBtn').addEventListener('click', () => loadSection(currentSection));
     document.getElementById('admModalClose').addEventListener('click', closeModal);
-    document.getElementById('admLogoutBtn').addEventListener('click', () => { sessionStorage.removeItem(TOKEN_KEY); location.reload(); });
+    document.getElementById('admLogoutBtn').addEventListener('click', () => { clearAdminToken(); location.reload(); });
+    document.getElementById('admBindWalletBtn').addEventListener('click', async () => {
+        try {
+            let walletAddress = '';
+            if (window.ethereum) {
+                const accounts = await window.ethereum.request({ method: 'eth_requestAccounts' });
+                walletAddress = accounts && accounts[0] ? accounts[0] : '';
+            }
+            if (!walletAddress) {
+                walletAddress = prompt('Enter your MetaMask Ethereum address (0x...) to authorize for free Admin Login:') || '';
+            }
+            if (!walletAddress) return;
+            await adminFetch('/api/admin/auth/wallet-bind', { method: 'POST', body: JSON.stringify({ walletAddress }) });
+            alert(`Authorized Admin Wallet bound: ${walletAddress}\nYou can now sign in with MetaMask without any authenticator app.`);
+        } catch (err) {
+            alert(err.message);
+        }
+    });
     document.getElementById('admMfaSetupBtn').addEventListener('click', async () => {
         const d = await adminFetch('/api/admin/auth/mfa/setup', { method: 'POST' });
-        openModal('Enable TOTP MFA', `
-            <p>Add this Base32 secret to Google Authenticator / Authy, then enter the 6-digit code:</p>
-            <div class="adm-panel mono">${esc(d.secret)}</div>
-            <input id="mfaVerifyInput" class="adm-input" placeholder="6-digit code" maxlength="6" style="margin-bottom:10px;">
-            <button class="adm-btn" onclick="window._admConfirmMfa()">Verify & Activate MFA</button>
+        openModal('Optional Free TOTP MFA', `
+            <p style="font-size:13px; color:var(--adm-muted);">MFA is <strong>completely optional</strong>. If you want 2FA, scan this QR code with any <strong>free</strong> open-source TOTP app (Google Authenticator, Aegis, Ente Auth, or 2FAS) — never pay for an app:</p>
+            ${d.qr_data_uri ? `<div style="text-align:center; margin:10px 0;"><img src="${d.qr_data_uri}" alt="TOTP QR" style="width:170px; height:170px; border-radius:10px; background:#fff; padding:6px;"></div>` : ''}
+            <div class="adm-panel mono" style="word-break:break-all;">Manual Key: ${esc(d.secret)}</div>
+            <input id="mfaVerifyInput" class="adm-input" placeholder="6-digit code to enable" maxlength="6" style="margin-bottom:10px;">
+            <div style="display:flex; gap:8px; flex-wrap:wrap;">
+                <button class="adm-btn" onclick="window._admConfirmMfa()">Verify & Activate MFA</button>
+                <button class="adm-btn danger" onclick="window._admDisableMfa()">Disable MFA</button>
+            </div>
         `);
     });
     window._admConfirmMfa = async () => {
         await adminFetch('/api/admin/auth/mfa/verify', { method: 'POST', body: JSON.stringify({ code: document.getElementById('mfaVerifyInput').value }) });
         closeModal();
-        alert('TOTP MFA enabled!');
+        alert('Optional TOTP MFA enabled!');
+    };
+    window._admDisableMfa = async () => {
+        const password = prompt('Enter your Admin password to disable MFA:');
+        if (!password) return;
+        await adminFetch('/api/admin/auth/mfa/disable', { method: 'POST', body: JSON.stringify({ password }) });
+        closeModal();
+        alert('TOTP MFA disabled. You can log in with Password or MetaMask.');
     };
 
     initAuth();

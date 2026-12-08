@@ -45,6 +45,14 @@
                 <button class="adm-btn" id="admAuthSubmit" type="submit" style="justify-content: center; padding: 11px;">
                     Sign In to Control Centre
                 </button>
+                <div style="display: flex; align-items: center; gap: 8px; margin: 4px 0;">
+                    <div style="flex: 1; height: 1px; background: var(--adm-border);"></div>
+                    <span style="font-size: 11px; color: var(--adm-muted);">OR (FREE ADMIN WALLET)</span>
+                    <div style="flex: 1; height: 1px; background: var(--adm-border);"></div>
+                </div>
+                <button class="adm-btn secondary" id="admMetaMaskBtn" type="button" style="justify-content: center; padding: 11px;">
+                    🦊 Sign In with MetaMask (Authorized Wallet)
+                </button>
                 <a href="/" style="text-align: center; font-size: 12.5px; color: var(--adm-muted); text-decoration: none; margin-top: 6px;">
                     ← Return to Public BlockVision App
                 </a>
@@ -93,8 +101,9 @@
                     <button id="admMobileBtn" class="adm-btn secondary adm-mobile-toggle" type="button">☰</button>
                     <h1 id="admSectionTitle" style="margin: 0; font-size: 17px; font-weight: 700;">Company Overview</h1>
                 </div>
-                <div style="display: flex; align-items: center; gap: 10px;">
-                    <button id="admMfaSetupBtn" class="adm-btn secondary" type="button">MFA Setup</button>
+                <div style="display: flex; align-items: center; gap: 10px; flex-wrap: wrap;">
+                    <button id="admBindWalletBtn" class="adm-btn secondary" type="button">Bind Admin Wallet</button>
+                    <button id="admMfaSetupBtn" class="adm-btn secondary" type="button">Optional MFA</button>
                     <button id="admRefreshBtn" class="adm-btn secondary" type="button">Refresh</button>
                     <button id="admLogoutBtn" class="adm-btn danger" type="button">Sign Out</button>
                 </div>

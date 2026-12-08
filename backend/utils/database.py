@@ -74,11 +74,16 @@ class EnterpriseDatabase:
                         is_active INTEGER DEFAULT 1,
                         mfa_secret TEXT DEFAULT '',
                         mfa_enabled INTEGER DEFAULT 0,
+                        wallet_address TEXT DEFAULT '',
                         created_at TEXT NOT NULL,
                         last_login TEXT,
                         created_by TEXT
                     )
                 ''')
+                # Non-destructive migration for existing admin_users tables
+                existing_cols = {r[1] for r in cursor.execute("PRAGMA table_info(admin_users)").fetchall()}
+                if 'wallet_address' not in existing_cols:
+                    cursor.execute("ALTER TABLE admin_users ADD COLUMN wallet_address TEXT DEFAULT ''")
                 cursor.execute('''
                     CREATE TABLE IF NOT EXISTS user_profiles (
                         user_id TEXT PRIMARY KEY,

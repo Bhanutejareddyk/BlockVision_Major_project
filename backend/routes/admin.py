@@ -1,6 +1,9 @@
 import os
+import re
+import io
 import uuid
 import json
+import base64
 import subprocess
 from datetime import datetime, timedelta, timezone
 from flask import Blueprint, request, jsonify, g
@@ -16,9 +19,17 @@ from utils.admin_auth import (
     ensure_bootstrap_super_admin,
     has_any_super_admin,
     generate_totp_secret,
-    verify_totp_code
+    verify_totp_code,
+    is_rate_limited,
+    record_failed_login_attempt,
+    clear_login_attempts,
+    generate_admin_wallet_nonce,
+    get_admin_wallet_message,
+    verify_admin_wallet_signature
 )
 from config import Config
+
+ETH_ADDR_RE = re.compile(r'^0x[a-fA-F0-9]{40}$')
 
 admin_bp = Blueprint('admin', __name__)
 
@@ -125,6 +136,10 @@ def admin_login():
     if not username or not password:
         return jsonify({'success': False, 'error': 'Username and password are required'}), 400
 
+    rate_key = f"pwd:{request.remote_addr or 'local'}:{username}"
+    if is_rate_limited(rate_key):
+        return jsonify({'success': False, 'error': 'Too many failed login attempts. Please wait 5 minutes.'}), 429
+
     db = get_enterprise_db()
     with db._get_connection() as conn:
         cur = conn.cursor()
@@ -132,6 +147,7 @@ def admin_login():
         row = cur.fetchone()
 
     if not row or not check_password_hash(row['password_hash'], password):
+        record_failed_login_attempt(rate_key)
         db.record_activity('admin_login_failed', actor=username, status='failed', resource_id='admin_portal')
         return jsonify({'success': False, 'error': 'Invalid administrator credentials'}), 401
 
@@ -143,8 +159,11 @@ def admin_login():
         if not mfa_code:
             return jsonify({'success': False, 'mfa_required': True, 'error': '6-digit MFA code required'}), 401
         if not verify_totp_code(row['mfa_secret'], mfa_code):
+            record_failed_login_attempt(rate_key)
             db.record_activity('admin_mfa_failed', actor=username, status='failed', resource_id='admin_portal')
             return jsonify({'success': False, 'mfa_required': True, 'error': 'Invalid MFA verification code'}), 401
+
+    clear_login_attempts(rate_key)
 
     now_iso = datetime.now(timezone.utc).isoformat()
     with db._get_connection() as conn:
@@ -163,10 +182,116 @@ def admin_login():
             'username': row['username'],
             'email': row['email'],
             'role': row['role'],
+            'wallet_address': row['wallet_address'] if 'wallet_address' in row.keys() else '',
             'mfa_enabled': bool(row['mfa_enabled']),
             'permissions': sorted(ROLE_PERMISSIONS.get(row['role'], set()))
         }
     }), 200
+
+
+@admin_bp.route('/api/admin/auth/wallet-nonce', methods=['POST'])
+def admin_wallet_nonce():
+    """Generate a single-use 5-minute nonce for MetaMask Admin Login."""
+    ensure_bootstrap_super_admin()
+    data = request.get_json(silent=True) or {}
+    wallet = (data.get('walletAddress') or data.get('wallet_address') or '').strip()
+    if not ETH_ADDR_RE.match(wallet):
+        return jsonify({'success': False, 'error': 'Valid Ethereum wallet address (0x...) required'}), 400
+
+    nonce = generate_admin_wallet_nonce(wallet)
+    message = get_admin_wallet_message(wallet, nonce)
+    return jsonify({'success': True, 'nonce': nonce, 'message': message, 'expiresIn': 300}), 200
+
+
+@admin_bp.route('/api/admin/auth/wallet-login', methods=['POST'])
+def admin_wallet_login():
+    """
+    Free passwordless/authenticator-free MetaMask login for explicitly authorized admin wallets.
+    Normal user wallets are strictly rejected with 403.
+    """
+    ensure_bootstrap_super_admin()
+    data = request.get_json(silent=True) or {}
+    wallet = (data.get('walletAddress') or data.get('wallet_address') or '').strip()
+    nonce = (data.get('nonce') or '').strip()
+    signature = (data.get('signature') or '').strip()
+
+    if not ETH_ADDR_RE.match(wallet) or not nonce or not signature:
+        return jsonify({'success': False, 'error': 'walletAddress, nonce, and signature are required'}), 400
+
+    clean_wallet = wallet.lower()
+    rate_key = f"wal:{request.remote_addr or 'local'}:{clean_wallet}"
+    if is_rate_limited(rate_key):
+        return jsonify({'success': False, 'error': 'Too many failed wallet login attempts. Wait 5 minutes.'}), 429
+
+    db = get_enterprise_db()
+    if not verify_admin_wallet_signature(wallet, nonce, signature):
+        record_failed_login_attempt(rate_key)
+        db.record_activity('admin_wallet_login_failed', actor=clean_wallet, status='failed', resource_id='admin_portal')
+        return jsonify({'success': False, 'error': 'Invalid signature or expired nonce'}), 401
+
+    # Check explicit admin wallet allowlist (admin_users.wallet_address or ADMIN_SUPER_WALLET env)
+    with db._get_connection() as conn:
+        row = conn.execute(
+            "SELECT * FROM admin_users WHERE LOWER(wallet_address) = ? AND is_active = 1",
+            (clean_wallet,)
+        ).fetchone()
+        if not row:
+            env_super_wallet = (os.getenv('ADMIN_SUPER_WALLET') or '').strip().lower()
+            if env_super_wallet and env_super_wallet == clean_wallet:
+                row = conn.execute(
+                    "SELECT * FROM admin_users WHERE role = 'super_admin' AND is_active = 1 ORDER BY created_at ASC LIMIT 1"
+                ).fetchone()
+
+    if not row:
+        record_failed_login_attempt(rate_key)
+        db.record_activity('admin_wallet_unauthorized', actor=clean_wallet, status='blocked', resource_id='admin_portal')
+        return jsonify({
+            'success': False,
+            'error': 'This wallet is not authorized for administrator access. Only allowlisted admin wallets can sign in.'
+        }), 403
+
+    clear_login_attempts(rate_key)
+    now_iso = datetime.now(timezone.utc).isoformat()
+    with db._get_connection() as conn:
+        conn.execute("UPDATE admin_users SET last_login = ? WHERE admin_id = ?", (now_iso, row['admin_id']))
+        conn.commit()
+
+    token = create_admin_jwt(row)
+    db.record_activity('admin_wallet_login', actor=row['username'], status='success', resource_id=clean_wallet)
+    db.record_audit_log(row['admin_id'], row['username'], row['role'], 'ADMIN_WALLET_LOGIN', target=clean_wallet, reason='MetaMask personal_sign verified', result='success')
+
+    return jsonify({
+        'success': True,
+        'token': token,
+        'admin': {
+            'admin_id': row['admin_id'],
+            'username': row['username'],
+            'email': row['email'],
+            'role': row['role'],
+            'wallet_address': clean_wallet,
+            'mfa_enabled': bool(row['mfa_enabled']),
+            'permissions': sorted(ROLE_PERMISSIONS.get(row['role'], set()))
+        }
+    }), 200
+
+
+@admin_bp.route('/api/admin/auth/wallet-bind', methods=['POST'])
+@require_admin()
+def admin_wallet_bind():
+    """Bind an authorized Ethereum wallet address to the currently signed-in admin."""
+    data = request.get_json(silent=True) or {}
+    wallet = (data.get('walletAddress') or data.get('wallet_address') or '').strip()
+    if not ETH_ADDR_RE.match(wallet):
+        return jsonify({'success': False, 'error': 'Valid Ethereum wallet address (0x...) required'}), 400
+
+    clean_wallet = wallet.lower()
+    db = get_enterprise_db()
+    with db._get_connection() as conn:
+        conn.execute("UPDATE admin_users SET wallet_address = ? WHERE admin_id = ?", (clean_wallet, g.admin['admin_id']))
+        conn.commit()
+
+    db.record_audit_log(g.admin['admin_id'], g.admin['username'], g.admin['role'], 'ADMIN_WALLET_BOUND', target=clean_wallet, reason='Bound MetaMask wallet for free admin login', result='success')
+    return jsonify({'success': True, 'wallet_address': clean_wallet}), 200
 
 
 @admin_bp.route('/api/admin/auth/me', methods=['GET'])
@@ -188,7 +313,34 @@ def admin_mfa_setup():
         conn.commit()
     issuer = "BlockVision-Admin"
     otpauth_uri = f"otpauth://totp/{issuer}:{g.admin['username']}?secret={secret}&issuer={issuer}"
-    return jsonify({'success': True, 'secret': secret, 'otpauth_uri': otpauth_uri}), 200
+    qr_data_uri = ""
+    try:
+        import qrcode
+        qr = qrcode.make(otpauth_uri)
+        buf = io.BytesIO()
+        qr.save(buf, format='PNG')
+        qr_data_uri = "data:image/png;base64," + base64.b64encode(buf.getvalue()).decode('utf-8')
+    except Exception:
+        pass
+    return jsonify({'success': True, 'secret': secret, 'otpauth_uri': otpauth_uri, 'qr_data_uri': qr_data_uri}), 200
+
+
+@admin_bp.route('/api/admin/auth/mfa/disable', methods=['POST'])
+@require_admin()
+def admin_mfa_disable():
+    """Disable optional TOTP MFA after verifying administrator password."""
+    data = request.get_json(silent=True) or {}
+    password = data.get('password') or ''
+    db = get_enterprise_db()
+    with db._get_connection() as conn:
+        row = conn.execute("SELECT password_hash FROM admin_users WHERE admin_id = ?", (g.admin['admin_id'],)).fetchone()
+    if not row or not check_password_hash(row['password_hash'], password):
+        return jsonify({'success': False, 'error': 'Valid password required to disable MFA'}), 401
+    with db._get_connection() as conn:
+        conn.execute("UPDATE admin_users SET mfa_enabled = 0, mfa_secret = '' WHERE admin_id = ?", (g.admin['admin_id'],))
+        conn.commit()
+    db.record_audit_log(g.admin['admin_id'], g.admin['username'], g.admin['role'], 'MFA_DISABLED', target=g.admin['username'], reason='Admin disabled optional TOTP MFA', result='success')
+    return jsonify({'success': True, 'message': 'Optional TOTP MFA disabled'}), 200
 
 
 @admin_bp.route('/api/admin/auth/mfa/verify', methods=['POST'])
@@ -664,7 +816,7 @@ def admin_list_admins():
     db = get_enterprise_db()
     with db._get_connection() as conn:
         rows = [dict(r) for r in conn.execute(
-            "SELECT admin_id, username, email, role, is_active, mfa_enabled, created_at, last_login, created_by FROM admin_users ORDER BY created_at ASC"
+            "SELECT admin_id, username, email, role, wallet_address, is_active, mfa_enabled, created_at, last_login, created_by FROM admin_users ORDER BY created_at ASC"
         ).fetchall()]
     return jsonify({'success': True, 'admins': rows, 'available_roles': ADMIN_ROLES}), 200
 

@@ -9,11 +9,18 @@ import datetime
 import secrets
 from functools import wraps
 import jwt
+from eth_account import Account
+from eth_account.messages import encode_defunct
 from flask import request, jsonify, g
 from werkzeug.security import generate_password_hash, check_password_hash
 from utils.database import get_enterprise_db
 
 ADMIN_TOKEN_EXPIRY_HOURS = 12
+ADMIN_NONCE_EXPIRY_SECONDS = 300
+_admin_nonces = {}
+_login_attempts = {}  # {key: [timestamps]}
+RATE_LIMIT_MAX_ATTEMPTS = 7
+RATE_LIMIT_WINDOW_SECONDS = 300
 
 ADMIN_ROLES = [
     'super_admin',
@@ -100,11 +107,13 @@ def ensure_bootstrap_super_admin():
     """
     If ADMIN_BOOTSTRAP_USERNAME and ADMIN_BOOTSTRAP_PASSWORD are set in env
     and no super_admin exists yet, provision the initial Super Admin securely.
+    Optionally binds ADMIN_SUPER_WALLET if provided.
     Never stores plaintext passwords.
     """
     username = (os.getenv("ADMIN_BOOTSTRAP_USERNAME") or "").strip().lower()
     password = os.getenv("ADMIN_BOOTSTRAP_PASSWORD") or ""
     email = (os.getenv("ADMIN_BOOTSTRAP_EMAIL") or f"{username}@blockvision.local").strip().lower() if username else ""
+    super_wallet = (os.getenv("ADMIN_SUPER_WALLET") or "").strip().lower()
     if not username or not password or len(password) < 8:
         return False
 
@@ -113,15 +122,67 @@ def ensure_bootstrap_super_admin():
         cur = conn.cursor()
         cur.execute("SELECT COUNT(*) FROM admin_users WHERE role = 'super_admin' AND is_active = 1")
         if cur.fetchone()[0] > 0:
+            if super_wallet:
+                cur.execute(
+                    "UPDATE admin_users SET wallet_address = ? WHERE LOWER(username) = ? AND (wallet_address IS NULL OR wallet_address = '')",
+                    (super_wallet, username)
+                )
+                conn.commit()
             return False
         admin_id = f"adm_{uuid.uuid4().hex[:12]}"
         now_iso = datetime.datetime.now(datetime.timezone.utc).isoformat()
         cur.execute('''
-            INSERT INTO admin_users (admin_id, username, email, password_hash, role, is_active, created_at, created_by)
-            VALUES (?, ?, ?, ?, 'super_admin', 1, ?, 'env_bootstrap')
-        ''', (admin_id, username, email, generate_password_hash(password), now_iso))
+            INSERT INTO admin_users (admin_id, username, email, password_hash, role, is_active, wallet_address, created_at, created_by)
+            VALUES (?, ?, ?, ?, 'super_admin', 1, ?, ?, 'env_bootstrap')
+        ''', (admin_id, username, email, generate_password_hash(password), super_wallet, now_iso))
         conn.commit()
         return True
+
+
+def is_rate_limited(key: str) -> bool:
+    now = time.time()
+    recent = [t for t in _login_attempts.get(key, []) if now - t < RATE_LIMIT_WINDOW_SECONDS]
+    _login_attempts[key] = recent
+    return len(recent) >= RATE_LIMIT_MAX_ATTEMPTS
+
+
+def record_failed_login_attempt(key: str):
+    now = time.time()
+    recent = [t for t in _login_attempts.get(key, []) if now - t < RATE_LIMIT_WINDOW_SECONDS]
+    recent.append(now)
+    _login_attempts[key] = recent
+
+
+def clear_login_attempts(key: str):
+    _login_attempts.pop(key, None)
+
+
+def generate_admin_wallet_nonce(wallet_address: str) -> str:
+    clean_addr = (wallet_address or '').strip().lower()
+    nonce = secrets.token_hex(16)
+    _admin_nonces[clean_addr] = {'nonce': nonce, 'expires_at': time.time() + ADMIN_NONCE_EXPIRY_SECONDS}
+    return nonce
+
+
+def get_admin_wallet_message(wallet_address: str, nonce: str) -> str:
+    return f"Login to BlockVision-2.0 Control Centre\nNonce: {nonce}\nWallet: {wallet_address.strip()}"
+
+
+def verify_admin_wallet_signature(wallet_address: str, nonce: str, signature: str) -> bool:
+    clean_addr = (wallet_address or '').strip().lower()
+    rec = _admin_nonces.get(clean_addr)
+    if not rec or time.time() > rec['expires_at'] or rec['nonce'] != nonce:
+        _admin_nonces.pop(clean_addr, None)
+        return False
+    try:
+        msg = get_admin_wallet_message(wallet_address, nonce)
+        recovered = Account.recover_message(encode_defunct(text=msg), signature=signature)
+        if recovered.lower() == clean_addr:
+            _admin_nonces.pop(clean_addr, None)
+            return True
+    except Exception:
+        return False
+    return False
 
 
 def has_any_super_admin() -> bool:
