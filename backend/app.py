@@ -3,6 +3,7 @@ import io
 import traceback
 from flask import Flask, send_from_directory, jsonify, request, g, send_file, redirect
 from flask_cors import CORS
+from werkzeug.utils import secure_filename
 from config import Config
 from routes.upload import upload_bp
 from routes.verify import verify_bp
@@ -319,7 +320,10 @@ def ensure_watermarked_image(image_hash):
 def serve_watermark(image_hash):
     """Serve the watermarked copy of an image for inline display"""
     try:
-        clean_hash = image_hash.replace('_robust.png', '').replace('_watermarked.png', '').split('.')[0]
+        safe_param = secure_filename(image_hash or '')
+        if not safe_param:
+            return jsonify({'error': 'Invalid image hash'}), 400
+        clean_hash = safe_param.replace('_robust.png', '').replace('_watermarked.png', '').split('.')[0]
         wm_path = ensure_watermarked_image(clean_hash)
         if wm_path and os.path.exists(wm_path):
             directory = os.path.dirname(wm_path)
@@ -351,7 +355,10 @@ def serve_watermark(image_hash):
 def download_watermark(image_hash):
     """Download the actual watermarked copy as an attachment with watermark embedded"""
     try:
-        clean_hash = image_hash.replace('_robust.png', '').replace('_watermarked.png', '').split('.')[0]
+        safe_param = secure_filename(image_hash or '')
+        if not safe_param:
+            return jsonify({'error': 'Invalid image hash'}), 400
+        clean_hash = safe_param.replace('_robust.png', '').replace('_watermarked.png', '').split('.')[0]
         wm_path = ensure_watermarked_image(clean_hash)
         if wm_path and os.path.exists(wm_path):
             directory = os.path.dirname(wm_path)
@@ -382,6 +389,10 @@ def download_watermark(image_hash):
 def serve_image(image_hash):
     """Serve uploaded images by hash or exact filename, with fallback generation"""
     try:
+        safe_param = secure_filename(image_hash or '')
+        if not safe_param:
+            return jsonify({'error': 'Invalid image identifier'}), 400
+        image_hash = safe_param
         upload_dir = Config.UPLOAD_FOLDER
         os.makedirs(upload_dir, exist_ok=True)
 
@@ -416,9 +427,12 @@ def serve_image(image_hash):
                 if filename.startswith(image_hash):
                     return send_from_directory(upload_dir, filename, as_attachment=as_attach)
         
-        # Self-healing fallback: Generate or fetch from IPFS so images never 404
+        # Self-healing fallback: Generate or fetch from IPFS only for valid 64-char hex hashes
+        import re
+        clean_hash = image_hash.split('.')[0].replace('_robust', '').replace('_watermarked', '')
+        if not re.match(r'^[a-fA-F0-9]{64}$', clean_hash):
+            return jsonify({'error': 'Image not found'}), 404
         wm_path = ensure_watermarked_image(image_hash)
-        clean_hash = image_hash.split('.')[0]
         orig_candidate = os.path.join(upload_dir, f"{clean_hash}.png")
         if os.path.exists(orig_candidate):
             return send_from_directory(upload_dir, f"{clean_hash}.png", as_attachment=as_attach, mimetype='image/png')

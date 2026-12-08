@@ -203,6 +203,40 @@ class EnterpriseDatabase:
             print(f"[DB TRANSFER ERROR] {e}")
             return False
 
+    def create_api_key(self, key_id, owner, name='Developer Key'):
+        """Persist a newly generated developer API key in SQLite"""
+        try:
+            now_iso = datetime.now().isoformat()
+            with self._get_connection() as conn:
+                cursor = conn.cursor()
+                cursor.execute('''
+                    INSERT INTO api_keys (key_id, owner, name, created_at, is_active)
+                    VALUES (?, ?, ?, ?, 1)
+                    ON CONFLICT(key_id) DO UPDATE SET
+                        owner=excluded.owner,
+                        name=excluded.name,
+                        is_active=1
+                ''', (key_id, (owner or '').lower(), name or 'Developer Key', now_iso))
+                conn.commit()
+                return True
+        except Exception as e:
+            print(f"[DB API KEY CREATE ERROR] {e}")
+            return False
+
+    def is_valid_api_key(self, key_id):
+        """Check whether an API key exists and is active in SQLite"""
+        if not key_id:
+            return False
+        try:
+            with self._get_connection() as conn:
+                cursor = conn.cursor()
+                cursor.execute('SELECT is_active FROM api_keys WHERE key_id = ?', (key_id,))
+                row = cursor.fetchone()
+                return bool(row and row['is_active'] == 1)
+        except Exception as e:
+            print(f"[DB API KEY CHECK ERROR] {e}")
+            return False
+
     def get_stats(self):
         try:
             with self._get_connection() as conn:

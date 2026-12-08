@@ -1,4 +1,5 @@
 import os
+import re
 import uuid
 from flask import Blueprint, request, jsonify, send_file
 from werkzeug.utils import secure_filename
@@ -14,6 +15,8 @@ def get_c2pa_manifest(image_hash):
     """Generate or retrieve C2PA manifest for an on-chain registered image"""
     try:
         clean_hash = (image_hash or '').strip().lower()
+        if not re.match(r'^[a-f0-9]{64}$', clean_hash):
+            return jsonify({'success': False, 'error': 'Invalid SHA-256 hash format'}), 400
         blockchain = get_blockchain()
         details = blockchain.get_image_details(clean_hash)
 
@@ -58,9 +61,13 @@ def extract_c2pa_endpoint():
                 file = request.files[key]
                 break
 
-        if not file:
+        if not file or not file.filename:
             return jsonify({'success': False, 'error': 'No image file provided'}), 400
 
+        if not ImageHandler.allowed_file(file.filename):
+            return jsonify({'success': False, 'error': 'Unsupported file type. Allowed: png, jpg, jpeg, gif, bmp, webp'}), 400
+
+        os.makedirs(Config.UPLOAD_FOLDER, exist_ok=True)
         unique_id = uuid.uuid4().hex
         safe_name = secure_filename(file.filename) or "c2pa_check.png"
         temp_path = os.path.join(Config.UPLOAD_FOLDER, f"temp_c2pa_{unique_id}_{safe_name}")

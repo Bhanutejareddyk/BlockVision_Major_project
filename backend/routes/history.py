@@ -8,6 +8,22 @@ from config import Config
 history_bp = Blueprint('history', __name__)
 
 
+def _safe_iso_timestamp(ts):
+    """Safely convert numeric or string timestamps to ISO-8601."""
+    if not ts:
+        return datetime.now().isoformat()
+    try:
+        if isinstance(ts, (int, float)):
+            return datetime.fromtimestamp(ts).isoformat()
+        if isinstance(ts, str):
+            if ts.isdigit():
+                return datetime.fromtimestamp(int(ts)).isoformat()
+            return datetime.fromisoformat(ts.replace('Z', '+00:00')).isoformat()
+    except Exception:
+        pass
+    return str(ts)
+
+
 @history_bp.route('/api/my-images', methods=['GET'])
 @require_auth
 def get_my_images():
@@ -80,7 +96,7 @@ def get_my_images():
                     'image_hash': image_hash,
                     'owner': details['owner'],
                     'timestamp': details['timestamp'],
-                    'registration_date': datetime.fromtimestamp(details['timestamp']).isoformat(),
+                    'registration_date': _safe_iso_timestamp(details.get('timestamp')),
                     'filename': details.get('file_name') or details.get('filename') or 'image',
                     'ipfsCID': cid,
                     'ipfsUrl': details.get('ipfsUrl', ''),
@@ -164,7 +180,7 @@ def get_user_history(address):
                     'image_hash': image_hash,
                     'owner': details['owner'],
                     'timestamp': details['timestamp'],
-                    'registration_date': datetime.fromtimestamp(details['timestamp']).isoformat(),
+                    'registration_date': _safe_iso_timestamp(details.get('timestamp')),
                     'filename': details.get('file_name') or details.get('filename') or 'image',
                     'ipfsCID': cid,
                     'ipfsUrl': details.get('ipfsUrl', ''),

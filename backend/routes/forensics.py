@@ -19,9 +19,13 @@ def forensic_audit_endpoint():
                 file = request.files[key]
                 break
 
-        if not file:
+        if not file or not file.filename:
             return jsonify({'success': False, 'error': 'No image file provided'}), 400
 
+        if not ImageHandler.allowed_file(file.filename):
+            return jsonify({'success': False, 'error': 'Unsupported file type. Allowed: png, jpg, jpeg, gif, bmp, webp'}), 400
+
+        os.makedirs(Config.UPLOAD_FOLDER, exist_ok=True)
         unique_id = uuid.uuid4().hex
         safe_name = secure_filename(file.filename) or "audit.png"
         temp_path = os.path.join(Config.UPLOAD_FOLDER, f"forensic_{unique_id}_{safe_name}")
