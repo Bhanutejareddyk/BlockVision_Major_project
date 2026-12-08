@@ -106,24 +106,28 @@ document.addEventListener('DOMContentLoaded', async () => {
 
         updateUserSection(true, wallet);
 
-        // Immediate fallback from StateManager
+        let localTotal = 0, localActive = 0, localRevoked = 0;
         if (typeof StateManager !== 'undefined') {
             const myImgs = StateManager.getUserImages(wallet);
             if (myImgs.length > 0) {
-                const total = myImgs.length;
-                const revoked = myImgs.filter(i => i.isRevoked).length;
-                if (myTotalStat) myTotalStat.textContent = total;
-                if (myActiveStat) myActiveStat.textContent = total - revoked;
-                if (myRevokedStat) myRevokedStat.textContent = revoked;
+                localTotal = myImgs.length;
+                localRevoked = myImgs.filter(i => i.isRevoked).length;
+                localActive = localTotal - localRevoked;
+                if (myTotalStat) myTotalStat.textContent = localTotal;
+                if (myActiveStat) myActiveStat.textContent = localActive;
+                if (myRevokedStat) myRevokedStat.textContent = localRevoked;
             }
         }
 
         try {
             const userStats = await API.getDashboard();
             if (userStats && userStats.success) {
-                if (myTotalStat) myTotalStat.textContent = userStats.myTotal ?? 0;
-                if (myActiveStat) myActiveStat.textContent = userStats.myActive ?? 0;
-                if (myRevokedStat) myRevokedStat.textContent = userStats.myRevoked ?? 0;
+                const srvTotal = userStats.myTotal ?? 0;
+                const srvActive = userStats.myActive ?? 0;
+                const srvRevoked = userStats.myRevoked ?? 0;
+                if (myTotalStat) myTotalStat.textContent = Math.max(localTotal, srvTotal);
+                if (myActiveStat) myActiveStat.textContent = Math.max(localActive, srvActive);
+                if (myRevokedStat) myRevokedStat.textContent = Math.max(localRevoked, srvRevoked);
                 if (myTransferredStat) myTransferredStat.textContent = userStats.myTransferred ?? 0;
             }
         } catch (err) {

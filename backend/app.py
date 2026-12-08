@@ -441,10 +441,18 @@ def serve_image(image_hash):
                 if filename.startswith(image_hash):
                     return send_from_directory(upload_dir, filename, as_attachment=as_attach)
         
-        # Self-healing fallback: Generate or fetch from IPFS only for valid 64-char hex hashes
+        # Self-healing fallback: Generate or fetch from IPFS for valid 64-char hex hashes OR seeded LocalLedger records
         import re
         clean_hash = image_hash.split('.')[0].replace('_robust', '').replace('_watermarked', '')
-        if not re.match(r'^[a-fA-F0-9]{64}$', clean_hash):
+        is_hex64 = bool(re.match(r'^[a-fA-F0-9]{64}$', clean_hash))
+        in_ledger = False
+        if not is_hex64:
+            try:
+                from utils.local_ledger import LocalLedger
+                in_ledger = bool(LocalLedger()._find(clean_hash))
+            except Exception:
+                in_ledger = False
+        if not is_hex64 and not in_ledger:
             return jsonify({'error': 'Image not found'}), 404
         wm_path = ensure_watermarked_image(image_hash)
         orig_candidate = os.path.join(upload_dir, f"{clean_hash}.png")

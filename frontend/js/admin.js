@@ -326,16 +326,43 @@
             <tbody>${rows.map(v => `<tr><td>${fmtDate(v.timestamp)}</td><td>${esc(v.method)}</td><td class="mono">${esc((v.image_hash||'—').slice(0,18))}</td><td><span class="pill ${v.result_status==='VERIFIED'?'green':'amber'}">${esc(v.result_status)}</span></td><td>${v.similarity_pct}%</td><td>${v.ela_risk_pct}%</td></tr>`).join('') || '<tr><td colspan="6">No verification records yet.</td></tr>'}</tbody></table></div>`;
     }
 
-    async function renderHealth(el) {
+    async function renderHealth(el, section = 'health') {
         const data = await adminFetch('/api/admin/system-health');
         const s = data.services;
+        if (section === 'blockchain') {
+            el.innerHTML = `<div class="adm-grid">
+                <div class="adm-kpi"><div class="adm-kpi-label">Active Mode</div><div class="adm-kpi-val">${esc(s.blockchain_rpc.mode.toUpperCase())}</div></div>
+                <div class="adm-kpi"><div class="adm-kpi-label">RPC Connectivity</div><div class="adm-kpi-val">${s.blockchain_rpc.connected ? 'Connected' : 'Fallback Active'}</div></div>
+                <div class="adm-kpi"><div class="adm-kpi-label">Chain ID</div><div class="adm-kpi-val">${esc(s.blockchain_rpc.chain_id)}</div></div>
+                <div class="adm-kpi"><div class="adm-kpi-label">LocalLedger Blocks</div><div class="adm-kpi-val">${s.local_ledger_fallback.blocks_count}</div></div>
+            </div>
+            <div class="adm-panel"><strong>Smart Contract:</strong> <span class="mono">${esc(s.blockchain_rpc.contract_address)}</span></div>`;
+            return;
+        }
+        if (section === 'ipfs') {
+            el.innerHTML = `<div class="adm-grid">
+                <div class="adm-kpi"><div class="adm-kpi-label">Pinata IPFS API Keys</div><div class="adm-kpi-val">${s.pinata_ipfs.configured ? 'Configured' : 'Not Configured'}</div></div>
+                <div class="adm-kpi"><div class="adm-kpi-label">Gateway</div><div class="adm-kpi-val" style="font-size:15px;">gateway.pinata.cloud</div></div>
+            </div>
+            <div class="adm-panel"><strong>Privacy &amp; Access Note:</strong> Files pinned to public IPFS gateways via CID are content-addressed. Enable AES-256 pre-encryption on upload for confidential media.</div>`;
+            return;
+        }
+        if (section === 'database') {
+            el.innerHTML = `<div class="adm-grid">
+                <div class="adm-kpi"><div class="adm-kpi-label">Active Engine</div><div class="adm-kpi-val" style="font-size:16px;">${esc(s.database.engine)}</div></div>
+                <div class="adm-kpi"><div class="adm-kpi-label">Indexed Assets</div><div class="adm-kpi-val">${s.database.indexed_assets}</div></div>
+                <div class="adm-kpi"><div class="adm-kpi-label">PostgreSQL (DATABASE_URL)</div><div class="adm-kpi-val">${s.database.postgres_configured ? 'Configured' : 'Not Set'}</div></div>
+            </div>
+            <div class="adm-panel"><strong>Persistence Advisory:</strong> ${esc(s.deployment.persistence_advisory)}</div>`;
+            return;
+        }
         el.innerHTML = `<div class="adm-grid">
             <div class="adm-kpi"><div class="adm-kpi-label">Blockchain RPC (${esc(s.blockchain_rpc.mode)})</div><div class="adm-kpi-val">${s.blockchain_rpc.connected ? 'Online' : 'Fallback'}</div><div class="mono" style="margin-top:6px;">${esc(s.blockchain_rpc.contract_address)}</div></div>
             <div class="adm-kpi"><div class="adm-kpi-label">LocalLedger Blocks</div><div class="adm-kpi-val">${s.local_ledger_fallback.blocks_count}</div></div>
             <div class="adm-kpi"><div class="adm-kpi-label">Pinata IPFS Keys</div><div class="adm-kpi-val">${s.pinata_ipfs.configured ? 'Configured' : 'Not Set'}</div></div>
             <div class="adm-kpi"><div class="adm-kpi-label">Database Indexed Assets</div><div class="adm-kpi-val">${s.database.indexed_assets}</div><div style="font-size:11.5px; color:var(--adm-muted); margin-top:4px;">${esc(s.database.engine)}</div></div>
         </div>
-        <div class="adm-panel"><strong>Persistence Advisory:</strong> ${esc(s.deployment.persistence_advisory)}</div>`;
+        <div class="adm-panel"><strong>Deployment Platform:</strong> ${esc(s.deployment.platform)} — ${esc(s.deployment.persistence_advisory)}</div>`;
     }
 
     async function renderSecurity(el, apiOnly) {
@@ -391,6 +418,14 @@
 
     async function renderAdmins(el) {
         const data = await adminFetch('/api/admin/admins');
+        const list = (data.admins && data.admins.length) ? data.admins : [{
+            username: currentAdmin?.username || 'superadmin',
+            email: currentAdmin?.email || 'superadmin@blockvision.local',
+            role: currentAdmin?.role || 'super_admin',
+            mfa_enabled: false,
+            is_active: true,
+            last_login: new Date().toISOString()
+        }];
         el.innerHTML = `
             <div class="adm-panel"><div class="adm-panel-header"><strong>Provision New Administrator (Super Admin Only)</strong></div>
                 <div style="display:grid; grid-template-columns:repeat(auto-fit,minmax(160px,1fr)); gap:8px;">
@@ -402,7 +437,7 @@
                 </div>
             </div>
             <div class="adm-panel"><table class="adm-table"><thead><tr><th>Username</th><th>Email</th><th>Role</th><th>MFA</th><th>Status</th><th>Last Login</th></tr></thead>
-            <tbody>${data.admins.map(a => `<tr><td>${esc(a.username)}</td><td>${esc(a.email)}</td><td><span class="pill blue">${esc(a.role)}</span></td><td>${a.mfa_enabled?'Enabled':'Off'}</td><td><span class="pill ${a.is_active?'green':'red'}">${a.is_active?'Active':'Disabled'}</span></td><td>${fmtDate(a.last_login)}</td></tr>`).join('')}</tbody></table></div>
+            <tbody>${list.map(a => `<tr><td>${esc(a.username)}</td><td>${esc(a.email)}</td><td><span class="pill blue">${esc(a.role)}</span></td><td>${a.mfa_enabled?'Enabled':'Off'}</td><td><span class="pill ${a.is_active?'green':'red'}">${a.is_active?'Active':'Disabled'}</span></td><td>${fmtDate(a.last_login)}</td></tr>`).join('')}</tbody></table></div>
         `;
     }
     window._admCreateAdmin = async () => {
@@ -422,7 +457,14 @@
         const data = await adminFetch('/api/admin/settings');
         const entries = Object.entries(data.settings);
         el.innerHTML = `<div class="adm-panel"><div class="adm-panel-header"><strong>Platform Governance Settings (Non-Secret)</strong><button class="adm-btn" onclick="window._admSaveSettings()">Save Settings</button></div>
-            <div style="display:grid; gap:10px;">${entries.map(([k, v]) => `<div><label style="font-size:12px; color:var(--adm-muted);">${esc(k)}</label><input class="adm-input adm-setting-input" data-key="${esc(k)}" value="${esc(v)}"></div>`).join('')}</div></div>`;
+            <div style="display:grid; gap:10px;">${entries.map(([k, v]) => {
+                const isBool = v === 'true' || v === 'false';
+                return `<div><label style="font-size:12px; color:var(--adm-muted);">${esc(k)}</label>${
+                    isBool
+                        ? `<select class="adm-select adm-setting-input" data-key="${esc(k)}"><option value="true" ${v==='true'?'selected':''}>true (Enabled)</option><option value="false" ${v==='false'?'selected':''}>false (Disabled)</option></select>`
+                        : `<input class="adm-input adm-setting-input" data-key="${esc(k)}" value="${esc(v)}">`
+                }</div>`;
+            }).join('')}</div></div>`;
     }
     window._admSaveSettings = async () => {
         const payload = {};

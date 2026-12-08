@@ -56,9 +56,24 @@ const Utils = {
         }, 5000);
     },
 
-    // Format date
+    // Format date (handles Unix seconds, milliseconds, numeric strings, and ISO-8601 strings)
     formatDate(timestamp) {
-        const date = new Date(timestamp * 1000);
+        if (!timestamp) return 'N/A';
+        let date;
+        if (typeof timestamp === 'number') {
+            date = new Date(timestamp < 1e12 ? timestamp * 1000 : timestamp);
+        } else if (typeof timestamp === 'string') {
+            const trimmed = timestamp.trim();
+            if (/^\d+(\.\d+)?$/.test(trimmed)) {
+                const num = Number(trimmed);
+                date = new Date(num < 1e12 ? num * 1000 : num);
+            } else {
+                date = new Date(trimmed);
+            }
+        } else {
+            date = new Date(timestamp);
+        }
+        if (isNaN(date.getTime())) return String(timestamp);
         return date.toLocaleString('en-US', {
             year: 'numeric',
             month: 'short',
