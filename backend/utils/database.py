@@ -64,6 +64,104 @@ class EnterpriseDatabase:
                         is_active INTEGER DEFAULT 1
                     )
                 ''')
+                cursor.execute('''
+                    CREATE TABLE IF NOT EXISTS admin_users (
+                        admin_id TEXT PRIMARY KEY,
+                        username TEXT UNIQUE NOT NULL,
+                        email TEXT UNIQUE,
+                        password_hash TEXT NOT NULL,
+                        role TEXT NOT NULL,
+                        is_active INTEGER DEFAULT 1,
+                        mfa_secret TEXT DEFAULT '',
+                        mfa_enabled INTEGER DEFAULT 0,
+                        created_at TEXT NOT NULL,
+                        last_login TEXT,
+                        created_by TEXT
+                    )
+                ''')
+                cursor.execute('''
+                    CREATE TABLE IF NOT EXISTS user_profiles (
+                        user_id TEXT PRIMARY KEY,
+                        auth_method TEXT DEFAULT 'metamask',
+                        guest_id TEXT,
+                        status TEXT DEFAULT 'active',
+                        admin_notes TEXT DEFAULT '',
+                        session_revoked_after INTEGER DEFAULT 0,
+                        created_at TEXT NOT NULL,
+                        last_active TEXT NOT NULL
+                    )
+                ''')
+                cursor.execute('''
+                    CREATE TABLE IF NOT EXISTS activity_events (
+                        event_id TEXT PRIMARY KEY,
+                        timestamp TEXT NOT NULL,
+                        event_type TEXT NOT NULL,
+                        actor TEXT,
+                        status TEXT NOT NULL,
+                        resource_id TEXT,
+                        details_json TEXT
+                    )
+                ''')
+                cursor.execute('''
+                    CREATE INDEX IF NOT EXISTS idx_activity_ts ON activity_events(timestamp);
+                ''')
+                cursor.execute('''
+                    CREATE INDEX IF NOT EXISTS idx_activity_actor ON activity_events(actor);
+                ''')
+                cursor.execute('''
+                    CREATE TABLE IF NOT EXISTS verification_logs (
+                        log_id TEXT PRIMARY KEY,
+                        timestamp TEXT NOT NULL,
+                        method TEXT NOT NULL,
+                        image_hash TEXT,
+                        result_status TEXT NOT NULL,
+                        similarity_pct REAL DEFAULT 0.0,
+                        ela_risk_pct REAL DEFAULT 0.0,
+                        actor TEXT
+                    )
+                ''')
+                cursor.execute('''
+                    CREATE INDEX IF NOT EXISTS idx_verif_ts ON verification_logs(timestamp);
+                ''')
+                cursor.execute('''
+                    CREATE TABLE IF NOT EXISTS audit_logs (
+                        audit_id TEXT PRIMARY KEY,
+                        timestamp TEXT NOT NULL,
+                        admin_id TEXT NOT NULL,
+                        admin_username TEXT NOT NULL,
+                        admin_role TEXT NOT NULL,
+                        operation TEXT NOT NULL,
+                        target TEXT,
+                        reason TEXT,
+                        result TEXT NOT NULL,
+                        prev_value TEXT,
+                        new_value TEXT
+                    )
+                ''')
+                cursor.execute('''
+                    CREATE TABLE IF NOT EXISTS support_tickets (
+                        ticket_id TEXT PRIMARY KEY,
+                        user_wallet TEXT,
+                        image_hash TEXT,
+                        subject TEXT NOT NULL,
+                        description TEXT NOT NULL,
+                        status TEXT DEFAULT 'open',
+                        priority TEXT DEFAULT 'normal',
+                        assigned_to TEXT,
+                        internal_notes TEXT DEFAULT '',
+                        resolution TEXT DEFAULT '',
+                        created_at TEXT NOT NULL,
+                        updated_at TEXT NOT NULL
+                    )
+                ''')
+                cursor.execute('''
+                    CREATE TABLE IF NOT EXISTS platform_settings (
+                        setting_key TEXT PRIMARY KEY,
+                        setting_value TEXT NOT NULL,
+                        updated_by TEXT,
+                        updated_at TEXT NOT NULL
+                    )
+                ''')
                 conn.commit()
         except Exception as e:
             print(f"[ENTERPRISE DB INIT WARNING] {e}")
@@ -235,6 +333,200 @@ class EnterpriseDatabase:
                 return bool(row and row['is_active'] == 1)
         except Exception as e:
             print(f"[DB API KEY CHECK ERROR] {e}")
+            return False
+
+    def list_api_keys(self):
+        """Return masked API keys (never exposing full secret key_id)."""
+        try:
+            with self._get_connection() as conn:
+                cursor = conn.cursor()
+                cursor.execute('SELECT key_id, owner, name, created_at, is_active FROM api_keys ORDER BY created_at DESC')
+                rows = []
+                for r in cursor.fetchall():
+                    kid = r['key_id']
+                    masked = f"{kid[:11]}...{kid[-4:]}" if len(kid) > 15 else "***"
+                    rows.append({
+                        'key_id_masked': masked,
+                        'key_prefix': kid[:12],
+                        'key_hash': __import__('hashlib').sha256(kid.encode()).hexdigest()[:16],
+                        'owner': r['owner'],
+                        'name': r['name'],
+                        'created_at': r['created_at'],
+                        'is_active': bool(r['is_active'])
+                    })
+                return rows
+        except Exception as e:
+            print(f"[DB API KEY LIST ERROR] {e}")
+            return []
+
+    def revoke_api_key_by_prefix(self, key_prefix):
+        """Revoke an API key matching a prefix."""
+        try:
+            with self._get_connection() as conn:
+                cursor = conn.cursor()
+                cursor.execute('UPDATE api_keys SET is_active = 0 WHERE key_id LIKE ?', (f"{key_prefix}%",))
+                conn.commit()
+                return cursor.rowcount > 0
+        except Exception as e:
+            print(f"[DB API KEY REVOKE ERROR] {e}")
+            return False
+
+    # ========================================================
+    # User Profiles & Activity Intelligence
+    # ========================================================
+    def upsert_user_profile(self, wallet_address, auth_method='metamask', guest_id=None):
+        uid = (wallet_address or '').strip().lower()
+        if not uid:
+            return False
+        now_iso = datetime.now().isoformat()
+        try:
+            with self._get_connection() as conn:
+                cursor = conn.cursor()
+                cursor.execute('''
+                    INSERT INTO user_profiles (user_id, auth_method, guest_id, status, created_at, last_active)
+                    VALUES (?, ?, ?, 'active', ?, ?)
+                    ON CONFLICT(user_id) DO UPDATE SET
+                        auth_method=COALESCE(excluded.auth_method, user_profiles.auth_method),
+                        guest_id=COALESCE(excluded.guest_id, user_profiles.guest_id),
+                        last_active=excluded.last_active
+                ''', (uid, auth_method or 'metamask', guest_id, now_iso, now_iso))
+                conn.commit()
+                return True
+        except Exception as e:
+            print(f"[DB USER UPSERT ERROR] {e}")
+            return False
+
+    def get_user_profile(self, wallet_address):
+        uid = (wallet_address or '').strip().lower()
+        try:
+            with self._get_connection() as conn:
+                cursor = conn.cursor()
+                cursor.execute('SELECT * FROM user_profiles WHERE user_id = ?', (uid,))
+                row = cursor.fetchone()
+                return dict(row) if row else None
+        except Exception:
+            return None
+
+    def is_user_suspended(self, wallet_address):
+        prof = self.get_user_profile(wallet_address)
+        return bool(prof and prof.get('status') == 'suspended')
+
+    def update_user_status(self, wallet_address, status, notes=None, revoke_sessions=False):
+        uid = (wallet_address or '').strip().lower()
+        now_ts = int(datetime.now().timestamp())
+        try:
+            with self._get_connection() as conn:
+                cursor = conn.cursor()
+                if notes is not None and revoke_sessions:
+                    cursor.execute('UPDATE user_profiles SET status = ?, admin_notes = ?, session_revoked_after = ? WHERE user_id = ?', (status, notes, now_ts, uid))
+                elif notes is not None:
+                    cursor.execute('UPDATE user_profiles SET status = ?, admin_notes = ? WHERE user_id = ?', (status, notes, uid))
+                elif revoke_sessions:
+                    cursor.execute('UPDATE user_profiles SET status = ?, session_revoked_after = ? WHERE user_id = ?', (status, now_ts, uid))
+                else:
+                    cursor.execute('UPDATE user_profiles SET status = ? WHERE user_id = ?', (status, uid))
+                conn.commit()
+                return cursor.rowcount > 0
+        except Exception as e:
+            print(f"[DB USER STATUS ERROR] {e}")
+            return False
+
+    def record_activity(self, event_type, actor=None, status='success', resource_id=None, details=None):
+        import uuid
+        eid = uuid.uuid4().hex
+        now_iso = datetime.now().isoformat()
+        clean_actor = (actor or 'anonymous').strip().lower()
+        try:
+            with self._get_connection() as conn:
+                cursor = conn.cursor()
+                cursor.execute('''
+                    INSERT INTO activity_events (event_id, timestamp, event_type, actor, status, resource_id, details_json)
+                    VALUES (?, ?, ?, ?, ?, ?, ?)
+                ''', (eid, now_iso, event_type, clean_actor, status, resource_id or '', json.dumps(details or {})))
+                conn.commit()
+                return True
+        except Exception as e:
+            print(f"[DB ACTIVITY ERROR] {e}")
+            return False
+
+    def record_verification_log(self, method, image_hash, result_status, similarity_pct=0.0, ela_risk_pct=0.0, actor=None):
+        import uuid
+        lid = uuid.uuid4().hex
+        now_iso = datetime.now().isoformat()
+        try:
+            with self._get_connection() as conn:
+                cursor = conn.cursor()
+                cursor.execute('''
+                    INSERT INTO verification_logs (log_id, timestamp, method, image_hash, result_status, similarity_pct, ela_risk_pct, actor)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                ''', (lid, now_iso, method, (image_hash or '').lower(), result_status, float(similarity_pct or 0.0), float(ela_risk_pct or 0.0), (actor or 'public').lower()))
+                conn.commit()
+                return True
+        except Exception as e:
+            print(f"[DB VERIF LOG ERROR] {e}")
+            return False
+
+    def record_audit_log(self, admin_id, admin_username, admin_role, operation, target='', reason='', result='success', prev_value='', new_value=''):
+        """Append-only audit log entry. Never updated or deleted."""
+        import uuid
+        aid = uuid.uuid4().hex
+        now_iso = datetime.now().isoformat()
+        try:
+            with self._get_connection() as conn:
+                cursor = conn.cursor()
+                cursor.execute('''
+                    INSERT INTO audit_logs (audit_id, timestamp, admin_id, admin_username, admin_role, operation, target, reason, result, prev_value, new_value)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                ''', (aid, now_iso, admin_id, admin_username, admin_role, operation, target, reason, result, str(prev_value or ''), str(new_value or '')))
+                conn.commit()
+                return True
+        except Exception as e:
+            print(f"[DB AUDIT ERROR] {e}")
+            return False
+
+    # ========================================================
+    # Platform Settings (Non-secret operational configuration)
+    # ========================================================
+    DEFAULT_SETTINGS = {
+        'allow_public_registration': 'true',
+        'allow_guest_login': 'true',
+        'max_upload_mb': '16',
+        'allowed_formats': 'png,jpg,jpeg,gif,bmp,webp',
+        'api_public_rate_limit': '60',
+        'retention_days': '30',
+        'require_two_person_for_role_change': 'false'
+    }
+
+    def get_all_settings(self):
+        settings = dict(self.DEFAULT_SETTINGS)
+        try:
+            with self._get_connection() as conn:
+                cursor = conn.cursor()
+                cursor.execute('SELECT setting_key, setting_value FROM platform_settings')
+                for r in cursor.fetchall():
+                    settings[r['setting_key']] = r['setting_value']
+        except Exception:
+            pass
+        return settings
+
+    def set_setting(self, key, value, updated_by='system'):
+        if key not in self.DEFAULT_SETTINGS:
+            return False
+        now_iso = datetime.now().isoformat()
+        try:
+            with self._get_connection() as conn:
+                cursor = conn.cursor()
+                cursor.execute('''
+                    INSERT INTO platform_settings (setting_key, setting_value, updated_by, updated_at)
+                    VALUES (?, ?, ?, ?)
+                    ON CONFLICT(setting_key) DO UPDATE SET
+                        setting_value=excluded.setting_value,
+                        updated_by=excluded.updated_by,
+                        updated_at=excluded.updated_at
+                ''', (key, str(value), updated_by, now_iso))
+                conn.commit()
+                return True
+        except Exception:
             return False
 
     def get_stats(self):

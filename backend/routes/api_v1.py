@@ -117,6 +117,12 @@ def api_v1_verify():
                 pass
 
         if not details.get('exists'):
+            try:
+                db = get_enterprise_db()
+                db.record_verification_log('api_v1_verify', image_hash, 'UNREGISTERED', actor='api_v1')
+                db.record_activity('api_v1_verify', actor='api_v1', status='unregistered', resource_id=image_hash)
+            except Exception:
+                pass
             return jsonify({
                 'success': True,
                 'authentic': False,
@@ -128,6 +134,13 @@ def api_v1_verify():
         is_revoked = bool(details.get('isRevoked', False))
         ts = details.get('timestamp', 0)
         cid = details.get('ipfsCID') or details.get('ipfs_cid', '')
+
+        try:
+            db = get_enterprise_db()
+            db.record_verification_log('api_v1_verify', image_hash, 'REVOKED' if is_revoked else 'VERIFIED_AUTHENTIC', actor='api_v1')
+            db.record_activity('api_v1_verify', actor='api_v1', status='revoked' if is_revoked else 'verified', resource_id=image_hash)
+        except Exception:
+            pass
 
         return jsonify({
             'success': True,

@@ -127,6 +127,15 @@ def verify_image():
             # Check both blockchain and local ledger
             image_details = get_verified_image_details(image_hash)
 
+            try:
+                from utils.database import get_enterprise_db
+                vdb = get_enterprise_db()
+                v_status = 'VERIFIED' if (image_details.get('exists') and not image_details.get('isRevoked')) else ('REVOKED' if image_details.get('isRevoked') else 'NOT_FOUND')
+                vdb.record_verification_log('file_upload', image_hash, v_status, similarity_pct=100.0 if image_details.get('exists') else 0.0)
+                vdb.record_activity('verify_image', actor='public', status=v_status.lower(), resource_id=image_hash)
+            except Exception:
+                pass
+
             if image_details.get('exists'):
                 cid = image_details.get('ipfsCID') or image_details.get('ipfs_cid') or ''
                 is_revoked = bool(image_details.get('isRevoked', False))
@@ -322,6 +331,14 @@ def verify_hash():
         if image_details.get('exists'):
             cid = image_details.get('ipfsCID') or image_details.get('ipfs_cid') or ''
             is_revoked = bool(image_details.get('isRevoked', False))
+            try:
+                from utils.database import get_enterprise_db
+                vdb = get_enterprise_db()
+                v_status = 'REVOKED' if is_revoked else 'VERIFIED'
+                vdb.record_verification_log('hash_lookup', image_hash, v_status, similarity_pct=100.0)
+                vdb.record_activity('verify_hash', actor='public', status=v_status.lower(), resource_id=image_hash)
+            except Exception:
+                pass
 
             if is_revoked:
                 return jsonify({

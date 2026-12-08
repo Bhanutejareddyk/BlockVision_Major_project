@@ -136,5 +136,26 @@ def require_auth(f):
         g.wallet_address = payload.get("wallet") or payload.get("wallet_address")
         g.login_type = payload.get("loginType", "metamask")
         g.guest_id = payload.get("guestId")
+
+        try:
+            from utils.database import get_enterprise_db
+            db = get_enterprise_db()
+            prof = db.get_user_profile(g.wallet_address)
+            if prof:
+                if prof.get("status") == "suspended":
+                    return jsonify({
+                        "success": False,
+                        "error": "Your account has been suspended by an administrator."
+                    }), 403
+                rev_after = int(prof.get("session_revoked_after") or 0)
+                tok_iat = int(payload.get("iat") or 0)
+                if rev_after > 0 and tok_iat < rev_after:
+                    return jsonify({
+                        "success": False,
+                        "error": "Your session was revoked. Please sign in again."
+                    }), 401
+        except Exception:
+            pass
+
         return f(*args, **kwargs)
     return decorated_function

@@ -1,0 +1,123 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>BlockVision-2.0 — Company Control Centre</title>
+    <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🛡️</text></svg>">
+    <link rel="stylesheet" href="/css/admin.css">
+</head>
+<body class="admin-body">
+
+    <!-- Protected Admin Authentication Gate -->
+    <div id="adminAuthScreen" class="adm-auth-wrap">
+        <div class="adm-auth-card">
+            <div class="adm-brand">
+                <span>BlockVision-2.0</span>
+                <span class="adm-badge">Control Centre</span>
+            </div>
+            <p id="authSubtitle" style="color: var(--adm-muted); font-size: 13.5px; margin: 0 0 20px;">
+                Authorized Company Administrator Portal. Public user accounts cannot access this portal.
+            </p>
+
+            <form id="adminLoginForm" style="display: flex; flex-direction: column; gap: 12px;">
+                <div>
+                    <label style="font-size: 12px; color: var(--adm-muted);">Admin Username or Email</label>
+                    <input class="adm-input" id="admUsername" type="text" autocomplete="username" required placeholder="superadmin">
+                </div>
+                <div id="setupEmailWrap" style="display: none;">
+                    <label style="font-size: 12px; color: var(--adm-muted);">Admin Email</label>
+                    <input class="adm-input" id="admSetupEmail" type="email" placeholder="admin@blockvision.io">
+                </div>
+                <div>
+                    <label style="font-size: 12px; color: var(--adm-muted);">Password</label>
+                    <input class="adm-input" id="admPassword" type="password" autocomplete="current-password" required placeholder="••••••••">
+                </div>
+                <div id="setupKeyWrap" style="display: none;">
+                    <label style="font-size: 12px; color: var(--adm-muted);">Setup Key (if required by server)</label>
+                    <input class="adm-input" id="admSetupKey" type="password" placeholder="Optional locally / Required in cloud">
+                </div>
+                <div id="mfaCodeWrap" style="display: none;">
+                    <label style="font-size: 12px; color: var(--adm-muted);">6-Digit TOTP MFA Code</label>
+                    <input class="adm-input" id="admMfaCode" type="text" maxlength="6" placeholder="123456">
+                </div>
+                <div id="admAuthError" style="color: var(--adm-danger); font-size: 12.5px; display: none;"></div>
+                <button class="adm-btn" id="admAuthSubmit" type="submit" style="justify-content: center; padding: 11px;">
+                    Sign In to Control Centre
+                </button>
+                <a href="/" style="text-align: center; font-size: 12.5px; color: var(--adm-muted); text-decoration: none; margin-top: 6px;">
+                    ← Return to Public BlockVision App
+                </a>
+            </form>
+        </div>
+    </div>
+
+    <!-- Main Control Centre Shell -->
+    <div id="adminShell" class="adm-shell" style="display: none;">
+        <aside id="admSidebar" class="adm-sidebar">
+            <div style="padding: 6px 12px 12px; border-bottom: 1px solid var(--adm-border); margin-bottom: 6px;">
+                <div class="adm-brand" style="font-size: 15px;">
+                    <span>BlockVision</span>
+                    <span class="adm-badge">ADMIN</span>
+                </div>
+                <div id="admRoleSummary" style="font-size: 11.5px; color: var(--adm-muted);"></div>
+            </div>
+
+            <div class="adm-nav-group">Operations</div>
+            <button class="adm-nav-btn active" data-section="overview">1. Overview</button>
+            <button class="adm-nav-btn" data-section="users">2. Users (User 360°)</button>
+            <button class="adm-nav-btn" data-section="activity">3. User Activity</button>
+            <button class="adm-nav-btn" data-section="images">4. Image Registry</button>
+            <button class="adm-nav-btn" data-section="verifications">5. Verification Monitoring</button>
+            <button class="adm-nav-btn" data-section="forensics">6. Forensics</button>
+
+            <div class="adm-nav-group">Infrastructure</div>
+            <button class="adm-nav-btn" data-section="blockchain">7. Blockchain</button>
+            <button class="adm-nav-btn" data-section="ipfs">8. IPFS</button>
+            <button class="adm-nav-btn" data-section="database">9. Database</button>
+            <button class="adm-nav-btn" data-section="api">10. Developer API</button>
+            <button class="adm-nav-btn" data-section="updates">11. Application Updates</button>
+            <button class="adm-nav-btn" data-section="health">12. System Health</button>
+
+            <div class="adm-nav-group">Governance &amp; Support</div>
+            <button class="adm-nav-btn" data-section="security">13. Security Centre</button>
+            <button class="adm-nav-btn" data-section="audit">14. Audit Logs</button>
+            <button class="adm-nav-btn" data-section="tickets">15. Support Tickets</button>
+            <button class="adm-nav-btn" data-section="admins">16. Admin Management</button>
+            <button class="adm-nav-btn" data-section="settings">17. Platform Settings</button>
+        </aside>
+
+        <div class="adm-main">
+            <header class="adm-topbar">
+                <div style="display: flex; align-items: center; gap: 10px;">
+                    <button id="admMobileBtn" class="adm-btn secondary adm-mobile-toggle" type="button">☰</button>
+                    <h1 id="admSectionTitle" style="margin: 0; font-size: 17px; font-weight: 700;">Company Overview</h1>
+                </div>
+                <div style="display: flex; align-items: center; gap: 10px;">
+                    <button id="admMfaSetupBtn" class="adm-btn secondary" type="button">MFA Setup</button>
+                    <button id="admRefreshBtn" class="adm-btn secondary" type="button">Refresh</button>
+                    <button id="admLogoutBtn" class="adm-btn danger" type="button">Sign Out</button>
+                </div>
+            </header>
+
+            <main id="admContent" class="adm-content">
+                <div class="adm-panel">Loading Control Centre...</div>
+            </main>
+        </div>
+    </div>
+
+    <!-- Modal for User 360°, MFA, Ticket Details -->
+    <div id="admModalBackdrop" class="adm-modal-backdrop">
+        <div class="adm-modal">
+            <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 14px;">
+                <h2 id="admModalTitle" style="margin: 0; font-size: 17px;">Details</h2>
+                <button id="admModalClose" class="adm-btn secondary" type="button">Close</button>
+            </div>
+            <div id="admModalBody"></div>
+        </div>
+    </div>
+
+    <script src="/js/config.js"></script>
+    <script src="/js/admin.js"></script>
+</body>
+</html>

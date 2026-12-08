@@ -11,6 +11,7 @@
     { "src": "/verify", "dest": "/public/verify.html" },
     { "src": "/history", "dest": "/public/history.html" },
     { "src": "/dashboard", "dest": "/public/dashboard.html" },
+    { "src": "/admin", "dest": "/public/admin.html" },
     { "src": "/(.*)", "dest": "/public/$1" }
   ]
 }

@@ -421,6 +421,8 @@ def register_on_blockchain():
                     phash_hex=calculate_phash(target) if target and os.path.exists(target) else None,
                     ahash_hex=calculate_ahash(target) if target and os.path.exists(target) else None
                 )
+                db.upsert_user_profile(user_wallet, auth_method=getattr(g, 'login_type', 'metamask'), guest_id=getattr(g, 'guest_id', None))
+                db.record_activity('register', actor=user_wallet, status='success', resource_id=image_hash, details={'filename': filename, 'tx': tx_hash})
             except Exception as dbe:
                 print(f"[DB INDEX WARNING] {dbe}")
 
@@ -600,7 +602,9 @@ def revoke_image_endpoint():
         if res.get('status') == 'success' or res.get('isRevoked'):
             try:
                 from utils.database import get_enterprise_db
-                get_enterprise_db().update_revocation(image_hash, True)
+                edb = get_enterprise_db()
+                edb.update_revocation(image_hash, True)
+                edb.record_activity('revoke', actor=user_wallet, status='success', resource_id=image_hash)
             except Exception:
                 pass
             return jsonify({
@@ -657,7 +661,9 @@ def transfer_image_endpoint():
         result = blockchain.transfer_image(image_hash, user_wallet, new_owner)
         try:
             from utils.database import get_enterprise_db
-            get_enterprise_db().update_ownership(image_hash, new_owner)
+            edb = get_enterprise_db()
+            edb.update_ownership(image_hash, new_owner)
+            edb.record_activity('transfer', actor=user_wallet, status='success', resource_id=image_hash, details={'new_owner': new_owner})
         except Exception:
             pass
 

@@ -15,6 +15,7 @@ from utils.auth import (
     require_auth
 )
 from utils.guest_wallets import create_guest_wallet, get_guest_wallet
+from utils.database import get_enterprise_db
 
 auth_bp = Blueprint('auth', __name__)
 
@@ -26,7 +27,14 @@ def guest_create():
     User can save this Guest ID and log in again later with their uploads preserved.
     """
     try:
+        db = get_enterprise_db()
+        settings = db.get_all_settings()
+        if str(settings.get('allow_guest_login', 'true')).lower() != 'true':
+            return jsonify({'success': False, 'error': 'Guest login is currently disabled by administrator.'}), 403
+
         guest_id, wallet_addr = create_guest_wallet()
+        db.upsert_user_profile(wallet_addr, auth_method='guest', guest_id=guest_id)
+        db.record_activity('guest_register', actor=wallet_addr, status='success', resource_id=guest_id)
         token = create_session_token(wallet_addr, login_type="guest", guest_id=guest_id)
 
         return jsonify({
@@ -68,12 +76,20 @@ def guest_login():
             }), 400
 
         wallet_addr = get_guest_wallet(guest_id)
+        db = get_enterprise_db()
         if not wallet_addr:
+            db.record_activity('auth_failed', actor=guest_id, status='failed', resource_id='guest_login', details={'reason': 'guest_not_found'})
             return jsonify({
                 'success': False,
                 'error': 'Guest ID not found. Check spelling or create a new Guest ID.'
             }), 404
 
+        if db.is_user_suspended(wallet_addr):
+            db.record_activity('auth_blocked', actor=wallet_addr, status='blocked', resource_id=guest_id, details={'reason': 'account_suspended'})
+            return jsonify({'success': False, 'error': 'Account suspended by administrator.'}), 403
+
+        db.upsert_user_profile(wallet_addr, auth_method='guest', guest_id=guest_id)
+        db.record_activity('login_guest', actor=wallet_addr, status='success', resource_id=guest_id)
         token = create_session_token(wallet_addr, login_type="guest", guest_id=guest_id)
 
         return jsonify({
@@ -129,6 +145,13 @@ def wallet_login_endpoint():
         if not wallet_address or not ETH_ADDR_REGEX.match(wallet_address):
             return jsonify({'success': False, 'error': 'Valid 42-character Ethereum address (0x followed by 40 hex characters) is required'}), 400
 
+        db = get_enterprise_db()
+        if db.is_user_suspended(wallet_address):
+            db.record_activity('auth_blocked', actor=wallet_address, status='blocked', resource_id='wallet_login')
+            return jsonify({'success': False, 'error': 'Account suspended by administrator.'}), 403
+
+        db.upsert_user_profile(wallet_address, auth_method='metamask')
+        db.record_activity('login_wallet', actor=wallet_address, status='success', resource_id='wallet_login')
         token = create_session_token(wallet_address, login_type="metamask")
         return jsonify({
             'success': True,
@@ -157,9 +180,17 @@ def auth_login_endpoint():
         if not ETH_ADDR_REGEX.match(wallet_address):
             return jsonify({'success': False, 'error': 'Valid 42-character Ethereum address (0x...) is required'}), 400
 
+        db = get_enterprise_db()
         if not verify_signature(wallet_address, nonce, signature):
+            db.record_activity('auth_failed', actor=wallet_address, status='failed', resource_id='metamask_sign')
             return jsonify({'success': False, 'error': 'Invalid signature or expired nonce. Please try again.'}), 401
 
+        if db.is_user_suspended(wallet_address):
+            db.record_activity('auth_blocked', actor=wallet_address, status='blocked', resource_id='metamask_sign')
+            return jsonify({'success': False, 'error': 'Account suspended by administrator.'}), 403
+
+        db.upsert_user_profile(wallet_address, auth_method='metamask')
+        db.record_activity('login_metamask', actor=wallet_address, status='success', resource_id='metamask_sign')
         token = create_session_token(wallet_address, login_type="metamask")
         return jsonify({
             'success': True,

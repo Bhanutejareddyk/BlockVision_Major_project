@@ -12,6 +12,7 @@ from routes.auth import auth_bp
 from routes.c2pa import c2pa_bp
 from routes.api_v1 import api_v1_bp
 from routes.forensics import forensics_bp
+from routes.admin import admin_bp
 from utils.cleanup import FileCleanup
 from utils.certificate import generate_certificate_pdf, generate_certificate_html
 from utils.auth import (
@@ -80,6 +81,7 @@ app.register_blueprint(auth_bp)
 app.register_blueprint(c2pa_bp)
 app.register_blueprint(api_v1_bp)
 app.register_blueprint(forensics_bp)
+app.register_blueprint(admin_bp)
 
 
 # Frontend Page Routes
@@ -111,6 +113,12 @@ def history_page():
 def dashboard_page():
     """Serve dashboard page"""
     return send_from_directory(app.static_folder, 'dashboard.html')
+
+
+@app.route('/admin')
+def admin_page():
+    """Serve Company Control Centre admin portal"""
+    return send_from_directory(app.static_folder, 'admin.html')
 
 
 # Static asset routes
@@ -178,6 +186,12 @@ def download_certificate_pdf(image_hash):
             if html_content:
                 return redirect(f"/certificate/{clean_hash}")
             return jsonify({'success': False, 'error': filename_or_err or 'Certificate not found'}), 404
+
+        try:
+            from utils.database import get_enterprise_db
+            get_enterprise_db().record_activity('certificate_generated', actor='public', status='success', resource_id=clean_hash)
+        except Exception:
+            pass
 
         return send_file(
             io.BytesIO(pdf_bytes),

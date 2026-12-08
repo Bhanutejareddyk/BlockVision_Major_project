@@ -35,6 +35,8 @@
 | No. | Feature | Files Added / Modified | Description |
 |---|---|---|---|
 | 1 | Project Change History Documentation | `CHANGES.md` | Structured changelog tracking bugs fixed, improvements, security updates, testing, and deployment details. |
+| 2 | Company Control Centre (`/admin`) | `public/admin.html`, `public/css/admin.css`, `public/js/admin.js`, `frontend/*`, `backend/routes/admin.py`, `backend/utils/admin_auth.py` | Dedicated Super Admin & 6-role RBAC portal (`super_admin`, `platform_admin`, `security_admin`, `technical_admin`, `support_admin`, `auditor`) with TOTP MFA, Company Overview, User 360° (with live suspension/session revocation), Global Activity Feed, Image Provenance Registry, Verification/ELA Monitoring, Infrastructure Health, Security Centre, Immutable Audit Logs, Support Tickets, and Platform Governance Settings. |
+| 3 | Real Activity & Verification Event Tracking | `backend/utils/database.py`, `backend/routes/auth.py`, `upload.py`, `verify.py`, `forensics.py`, `api_v1.py`, `app.py` | Added `admin_users`, `user_profiles`, `activity_events`, `verification_logs`, `audit_logs`, `support_tickets`, and `platform_settings` tables in `EnterpriseDatabase` recording real application events without fabricated data. |
 
 ---
 

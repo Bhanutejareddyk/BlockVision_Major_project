@@ -33,6 +33,15 @@ def forensic_audit_endpoint():
         file.save(temp_path)
 
         report = ForensicEngine.full_forensic_audit(temp_path, output_ela_path=output_ela)
+        try:
+            from utils.database import get_enterprise_db
+            db = get_enterprise_db()
+            ela_risk = float((report.get('ela_analysis') or {}).get('tamper_risk_pct', 0.0))
+            verdict = report.get('overall_verdict') or 'FORENSIC_AUDIT'
+            db.record_verification_log('forensic_ela', '', verdict, ela_risk_pct=ela_risk, actor='public')
+            db.record_activity('forensic_audit', actor='public', status='success', details={'verdict': verdict, 'ela_risk_pct': ela_risk})
+        except Exception:
+            pass
         return jsonify(report), 200
 
     except Exception as e:
