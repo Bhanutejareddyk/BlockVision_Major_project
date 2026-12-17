@@ -180,6 +180,12 @@ def auth_login_endpoint():
         if not ETH_ADDR_REGEX.match(wallet_address):
             return jsonify({'success': False, 'error': 'Valid 42-character Ethereum address (0x...) is required'}), 400
 
+        if not re.match(r'^[a-fA-F0-9]{16,128}$', nonce):
+            return jsonify({'success': False, 'error': 'Invalid nonce format'}), 400
+
+        if not re.match(r'^(0x)?[a-fA-F0-9]{128,140}$', signature):
+            return jsonify({'success': False, 'error': 'Invalid signature format'}), 400
+
         db = get_enterprise_db()
         if not verify_signature(wallet_address, nonce, signature):
             db.record_activity('auth_failed', actor=wallet_address, status='failed', resource_id='metamask_sign')

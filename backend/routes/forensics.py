@@ -32,6 +32,10 @@ def forensic_audit_endpoint():
         output_ela = os.path.join(Config.UPLOAD_FOLDER, f"ela_{unique_id}.png")
         file.save(temp_path)
 
+        is_valid, err = ImageHandler.validate_image(temp_path)
+        if not is_valid:
+            return jsonify({'success': False, 'error': err or 'Invalid image file'}), 400
+
         report = ForensicEngine.full_forensic_audit(temp_path, output_ela_path=output_ela)
         try:
             from utils.database import get_enterprise_db
@@ -55,9 +59,11 @@ def forensic_audit_endpoint():
 def view_ela_image(filename):
     """Serve generated ELA differential heatmap"""
     try:
-        safe_name = secure_filename(filename)
+        safe_name = secure_filename(filename or '')
+        if not safe_name or not safe_name.startswith('ela_') or not safe_name.endswith('.png'):
+            return jsonify({'error': 'Invalid forensic image identifier'}), 400
         filepath = os.path.join(Config.UPLOAD_FOLDER, safe_name)
-        if not os.path.exists(filepath):
+        if not os.path.isfile(filepath):
             return jsonify({'error': 'Forensic image not found or expired'}), 404
         return send_file(filepath, mimetype='image/png')
     except Exception as e:

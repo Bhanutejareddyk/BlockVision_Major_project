@@ -418,14 +418,24 @@ def check_tampering():
             return jsonify({'success': False, 'error': 'No image file provided'}), 400
 
         original_hash = (request.form.get('original_hash') or request.form.get('originalHash') or '').strip().lower()
-        if not original_hash:
-            return jsonify({'success': False, 'error': 'Original hash is required'}), 400
+        if not original_hash or not HASH_REGEX.match(original_hash):
+            return jsonify({'success': False, 'error': 'Valid original_hash is required (alphanumeric string).'}), 400
+
+        if not file.filename:
+            return jsonify({'success': False, 'error': 'No image file provided'}), 400
 
         safe_name = secure_filename(file.filename) or "tamper_check.png"
+        if not ImageHandler.allowed_file(safe_name):
+            return jsonify({'success': False, 'error': 'Unsupported file type. Allowed: png, jpg, jpeg, gif, bmp, webp'}), 400
+
         unique_id = uuid.uuid4().hex
         temp_path = os.path.join(Config.UPLOAD_FOLDER, f"temp_tamper_{unique_id}_{safe_name}")
         os.makedirs(Config.UPLOAD_FOLDER, exist_ok=True)
         file.save(temp_path)
+
+        is_valid, err = ImageHandler.validate_image(temp_path)
+        if not is_valid:
+            return jsonify({'success': False, 'error': err or 'Invalid image file'}), 400
 
         try:
             current_hash = calculate_image_hash(temp_path).lower().strip()
@@ -490,13 +500,21 @@ def extract_watermark():
                 file = request.files[key]
                 break
 
-        if not file:
+        if not file or not file.filename:
             return jsonify({'success': False, 'error': 'No image file provided'}), 400
 
         unique_id = uuid.uuid4().hex
         safe_name = secure_filename(file.filename) or "wm_check.png"
+        if not ImageHandler.allowed_file(safe_name):
+            return jsonify({'success': False, 'error': 'Unsupported file type. Allowed: png, jpg, jpeg, gif, bmp, webp'}), 400
+
+        os.makedirs(Config.UPLOAD_FOLDER, exist_ok=True)
         temp_path = os.path.join(Config.UPLOAD_FOLDER, f"temp_wm_{unique_id}_{safe_name}")
         file.save(temp_path)
+
+        is_valid, err = ImageHandler.validate_image(temp_path)
+        if not is_valid:
+            return jsonify({'success': False, 'error': err or 'Invalid image file'}), 400
 
         try:
             found, payload = SteganographyHandler.extract_watermark(temp_path)
@@ -532,18 +550,33 @@ def vector_search_endpoint():
 
         if 'image' in request.files or 'file' in request.files:
             file = request.files.get('image') or request.files.get('file')
-            unique_id = uuid.uuid4().hex
+            if not file or not file.filename:
+                return jsonify({'success': False, 'error': 'No image file provided'}), 400
             safe_name = secure_filename(file.filename) or "query.png"
+            if not ImageHandler.allowed_file(safe_name):
+                return jsonify({'success': False, 'error': 'Unsupported file type. Allowed: png, jpg, jpeg, gif, bmp, webp'}), 400
+            os.makedirs(Config.UPLOAD_FOLDER, exist_ok=True)
+            unique_id = uuid.uuid4().hex
             temp_path = os.path.join(Config.UPLOAD_FOLDER, f"temp_vec_{unique_id}_{safe_name}")
             file.save(temp_path)
+            is_valid, err = ImageHandler.validate_image(temp_path)
+            if not is_valid:
+                return jsonify({'success': False, 'error': err or 'Invalid image file'}), 400
             dhash = calculate_dhash(temp_path)
             phash = calculate_phash(temp_path)
         else:
             data = request.get_json(silent=True) or {}
-            dhash = data.get('dhash') or data.get('dhash_hex')
-            phash = data.get('phash') or data.get('phash_hex')
-            threshold = float(data.get('threshold', 0.75))
-            limit = int(data.get('limit', 10))
+            dhash = (data.get('dhash') or data.get('dhash_hex') or '').strip()
+            phash = (data.get('phash') or data.get('phash_hex') or '').strip() or None
+            if dhash and not re.match(r'^[a-fA-F0-9]{8,128}$', dhash):
+                return jsonify({'success': False, 'error': 'Invalid dhash hex format'}), 400
+            if phash and not re.match(r'^[a-fA-F0-9]{8,128}$', phash):
+                return jsonify({'success': False, 'error': 'Invalid phash hex format'}), 400
+            try:
+                threshold = max(0.0, min(1.0, float(data.get('threshold', 0.75))))
+                limit = max(1, min(100, int(data.get('limit', 10))))
+            except (TypeError, ValueError):
+                return jsonify({'success': False, 'error': 'threshold and limit must be numeric'}), 400
 
         if not dhash:
             return jsonify({'success': False, 'error': 'Either image file or dhash fingerprint is required'}), 400

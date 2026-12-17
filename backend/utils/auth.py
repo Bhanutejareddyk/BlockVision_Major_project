@@ -99,7 +99,47 @@ def decode_session_token(token: str):
     
     secret = get_secret_key()
     try:
-        return jwt.decode(token, secret, algorithms=["HS256"])
+        payload = jwt.decode(token, secret, algorithms=["HS256"])
+        if payload.get("purpose"):
+            return None
+        return payload
+    except (jwt.ExpiredSignatureError, jwt.InvalidTokenError):
+        return None
+
+
+def create_ledger_proof(image_hash: str, owner: str, file_name: str = "image", ipfs_cid: str = "", timestamp: int = None, is_revoked: bool = False) -> str:
+    """Create a server-signed proof of a local ledger asset record for stateless serverless consistency."""
+    now = datetime.datetime.now(datetime.timezone.utc)
+    ts = int(timestamp) if timestamp is not None else int(time.time())
+    payload = {
+        "purpose": "ledger_proof",
+        "image_hash": (image_hash or "").strip().lower(),
+        "owner": (owner or "").strip().lower(),
+        "file_name": (file_name or "image")[:255],
+        "ipfs_cid": (ipfs_cid or "")[:128],
+        "timestamp": ts,
+        "is_revoked": bool(is_revoked),
+        "iat": now,
+        "exp": now + datetime.timedelta(days=30),
+    }
+    token = jwt.encode(payload, get_secret_key(), algorithm="HS256")
+    return token.decode("utf-8") if isinstance(token, bytes) else token
+
+
+def verify_ledger_proof(token: str, expected_hash: str = None):
+    """Verify a server-signed ledger_proof token and return its claims if valid."""
+    if not token or not isinstance(token, str):
+        return None
+    try:
+        payload = jwt.decode(token.strip(), get_secret_key(), algorithms=["HS256"])
+        if payload.get("purpose") != "ledger_proof":
+            return None
+        img_hash = (payload.get("image_hash") or "").strip().lower()
+        if not img_hash or not payload.get("owner"):
+            return None
+        if expected_hash and img_hash != expected_hash.strip().lower():
+            return None
+        return payload
     except (jwt.ExpiredSignatureError, jwt.InvalidTokenError):
         return None
 

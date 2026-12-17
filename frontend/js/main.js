@@ -222,7 +222,8 @@ const StateManager = {
                 status: record.isRevoked ? 'Revoked' : 'Active',
                 transaction_hash: record.transaction_hash || record.tx_hash || '',
                 block_hash: record.block_hash || record.blockHash || '',
-                blockHash: record.block_hash || record.blockHash || ''
+                blockHash: record.block_hash || record.blockHash || '',
+                ledger_proof: record.ledger_proof || ''
             };
 
             const existingIndex = images.findIndex(img => (img.image_hash || '').toLowerCase() === hash);
@@ -281,7 +282,8 @@ const StateManager = {
                     status: item.status || (item.isRevoked ? 'Revoked' : (existing.status || 'Active')),
                     transaction_hash: item.transaction_hash || item.tx_hash || existing.transaction_hash || '',
                     block_hash: item.block_hash || item.blockHash || existing.block_hash || '',
-                    blockHash: item.block_hash || item.blockHash || existing.block_hash || ''
+                    blockHash: item.block_hash || item.blockHash || existing.block_hash || '',
+                    ledger_proof: item.ledger_proof || existing.ledger_proof || ''
                 };
                 map.set(h, normalized);
             }
@@ -518,6 +520,9 @@ const API = {
     async transferImage(imageHash, newOwner) {
         try {
             const authHeaders = (typeof Auth !== 'undefined' && Auth.authHeaders) ? Auth.authHeaders() : {};
+            const cached = (typeof StateManager !== 'undefined' && typeof StateManager.getImage === 'function')
+                ? StateManager.getImage(imageHash)
+                : null;
 
             const response = await fetch(getApiBase() + '/api/transfer', {
                 method: 'POST',
@@ -527,7 +532,8 @@ const API = {
                 },
                 body: JSON.stringify({
                     image_hash: imageHash,
-                    new_owner: newOwner
+                    new_owner: newOwner,
+                    ledger_proof: (cached && cached.ledger_proof) ? cached.ledger_proof : undefined
                 })
             });
 
@@ -549,6 +555,9 @@ const API = {
     async revokeImage(imageHash) {
         try {
             const authHeaders = (typeof Auth !== 'undefined' && Auth.authHeaders) ? Auth.authHeaders() : {};
+            const cached = (typeof StateManager !== 'undefined' && typeof StateManager.getImage === 'function')
+                ? StateManager.getImage(imageHash)
+                : null;
 
             const response = await fetch(getApiBase() + '/api/revoke', {
                 method: 'POST',
@@ -557,7 +566,8 @@ const API = {
                     ...authHeaders
                 },
                 body: JSON.stringify({
-                    imageHash: imageHash
+                    imageHash: imageHash,
+                    ledger_proof: (cached && cached.ledger_proof) ? cached.ledger_proof : undefined
                 })
             });
 

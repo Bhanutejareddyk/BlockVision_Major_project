@@ -534,6 +534,16 @@ document.addEventListener('DOMContentLoaded', async () => {
 
                 const res = await API.transferImage(hash, newOwner);
                 if (res.success) {
+                    if (typeof StateManager !== 'undefined' && typeof StateManager.addOrUpdateImage === 'function') {
+                        const existing = StateManager.getImage(hash) || {};
+                        StateManager.addOrUpdateImage({
+                            ...existing,
+                            image_hash: hash,
+                            owner: res.newOwner || newOwner,
+                            transaction_hash: res.transaction_hash || existing.transaction_hash || '',
+                            ledger_proof: res.ledger_proof || existing.ledger_proof || ''
+                        });
+                    }
                     Utils.showToast('Transfer Complete!', `Ownership successfully transferred to ${Utils.formatAddress(newOwner)}`, 'success');
                     hideTransferModal();
                     await loadHistory();
@@ -558,6 +568,16 @@ document.addEventListener('DOMContentLoaded', async () => {
             Utils.showToast('Revoking', 'Revoking registration on blockchain...', 'info');
             const res = await API.revokeImage(imageHash);
             if (res.success) {
+                if (typeof StateManager !== 'undefined' && typeof StateManager.addOrUpdateImage === 'function') {
+                    const existing = StateManager.getImage(imageHash) || {};
+                    StateManager.addOrUpdateImage({
+                        ...existing,
+                        image_hash: imageHash,
+                        isRevoked: true,
+                        status: 'Revoked',
+                        ledger_proof: res.ledger_proof || existing.ledger_proof || ''
+                    });
+                }
                 Utils.showToast('Revoked!', 'Image registration has been revoked', 'success');
                 await loadHistory();
             } else {

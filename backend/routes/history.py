@@ -2,7 +2,7 @@ from datetime import datetime
 from flask import Blueprint, request, jsonify, g
 from web3 import Web3
 from utils.blockchain import get_blockchain
-from utils.auth import require_auth
+from utils.auth import require_auth, create_ledger_proof
 from config import Config
 
 history_bp = Blueprint('history', __name__)
@@ -92,16 +92,22 @@ def get_my_images():
             if details and details.get('exists'):
                 cid = details.get('ipfsCID') or details.get('ipfs_cid') or ''
                 is_rev = bool(details.get('isRevoked', False))
+                fname = details.get('file_name') or details.get('filename') or 'image'
                 images.append({
                     'image_hash': image_hash,
                     'owner': details['owner'],
                     'timestamp': details['timestamp'],
                     'registration_date': _safe_iso_timestamp(details.get('timestamp')),
-                    'filename': details.get('file_name') or details.get('filename') or 'image',
+                    'filename': fname,
                     'ipfsCID': cid,
                     'ipfsUrl': details.get('ipfsUrl', ''),
                     'isRevoked': is_rev,
-                    'status': 'Revoked' if is_rev else 'Active'
+                    'status': 'Revoked' if is_rev else 'Active',
+                    'ledger_proof': create_ledger_proof(
+                        image_hash, details['owner'], fname, cid,
+                        details.get('timestamp') if isinstance(details.get('timestamp'), int) else None,
+                        is_rev
+                    )
                 })
 
         # Sort newest first
@@ -176,16 +182,22 @@ def get_user_history(address):
             if details and details.get('exists'):
                 cid = details.get('ipfsCID') or details.get('ipfs_cid') or ''
                 is_rev = bool(details.get('isRevoked', False))
+                fname = details.get('file_name') or details.get('filename') or 'image'
                 images.append({
                     'image_hash': image_hash,
                     'owner': details['owner'],
                     'timestamp': details['timestamp'],
                     'registration_date': _safe_iso_timestamp(details.get('timestamp')),
-                    'filename': details.get('file_name') or details.get('filename') or 'image',
+                    'filename': fname,
                     'ipfsCID': cid,
                     'ipfsUrl': details.get('ipfsUrl', ''),
                     'isRevoked': is_rev,
-                    'status': 'Revoked' if is_rev else 'Active'
+                    'status': 'Revoked' if is_rev else 'Active',
+                    'ledger_proof': create_ledger_proof(
+                        image_hash, details['owner'], fname, cid,
+                        details.get('timestamp') if isinstance(details.get('timestamp'), int) else None,
+                        is_rev
+                    )
                 })
 
         # Optional search query filter

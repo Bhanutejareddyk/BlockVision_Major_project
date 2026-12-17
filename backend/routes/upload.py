@@ -6,13 +6,14 @@ from werkzeug.utils import secure_filename
 
 ETH_ADDR_REGEX = re.compile(r'^0x[a-fA-F0-9]{40}$')
 HASH_REGEX = re.compile(r'^[a-zA-Z0-9_-]{16,128}$')
+CID_REGEX = re.compile(r'^[a-zA-Z0-9_-]{0,128}$')
 from utils.hashing import calculate_image_hash, calculate_dhash
 from utils.encryption import ImageEncryption
 from utils.image_handler import ImageHandler
 from utils.steganography import SteganographyHandler
 from utils.blockchain import get_blockchain
 from utils.ipfs import upload_to_ipfs, get_ipfs_url
-from utils.auth import require_auth
+from utils.auth import require_auth, create_ledger_proof, verify_ledger_proof
 from utils.similarity import scan_stored_images_for_near_duplicates, find_near_duplicates
 from config import Config
 
@@ -265,12 +266,16 @@ def batch_register():
             if not isinstance(item, dict):
                 continue
 
-            image_hash = (item.get('image_hash') or item.get('imageHash') or '').strip()
-            filename = item.get('filename') or 'unknown.jpg'
-            ipfs_cid = item.get('ipfsCID') or item.get('ipfs_cid') or ''
+            image_hash = (item.get('image_hash') or item.get('imageHash') or '').strip().lower()
+            raw_fname = str(item.get('filename') or 'unknown.jpg').strip()[:255]
+            filename = secure_filename(raw_fname) or 'unknown.jpg'
+            ipfs_cid = str(item.get('ipfsCID') or item.get('ipfs_cid') or '').strip()
 
-            if not image_hash:
-                failed.append({'filename': filename, 'error': 'Missing image_hash'})
+            if not image_hash or not HASH_REGEX.match(image_hash):
+                failed.append({'filename': filename, 'error': 'Valid image_hash is required'})
+                continue
+            if ipfs_cid and not CID_REGEX.match(ipfs_cid):
+                failed.append({'filename': filename, 'error': 'Invalid IPFS CID format'})
                 continue
 
             try:
@@ -303,7 +308,8 @@ def batch_register():
                     'transaction_hash': reg_result.get('transaction_hash', ''),
                     'ipfsCID': ipfs_cid,
                     'ipfsUrl': get_ipfs_url(ipfs_cid) if ipfs_cid else "",
-                    'owner': user_wallet
+                    'owner': user_wallet,
+                    'ledger_proof': create_ledger_proof(image_hash, user_wallet, filename, ipfs_cid)
                 })
 
             except Exception as reg_err:
@@ -332,11 +338,14 @@ def register_on_blockchain():
     try:
         data = request.get_json(silent=True) or {}
         image_hash = (data.get('image_hash') or data.get('imageHash') or data.get('hash') or '').strip().lower()
-        if not image_hash:
-            return jsonify({'error': 'Image hash is required'}), 400
+        if not image_hash or not HASH_REGEX.match(image_hash):
+            return jsonify({'error': 'Valid image hash is required (alphanumeric string).'}), 400
 
-        filename = data.get('filename', 'unknown.jpg')
-        ipfs_cid = data.get('ipfs_cid') or data.get('ipfsCID') or ''
+        raw_fname = str(data.get('filename') or 'unknown.jpg').strip()[:255]
+        filename = secure_filename(raw_fname) or 'unknown.jpg'
+        ipfs_cid = str(data.get('ipfs_cid') or data.get('ipfsCID') or '').strip()
+        if ipfs_cid and not CID_REGEX.match(ipfs_cid):
+            return jsonify({'error': 'Invalid IPFS CID format.'}), 400
 
         # If IPFS CID was not passed, check if file is in uploads and upload to Pinata
         if not ipfs_cid:
@@ -388,12 +397,14 @@ def register_on_blockchain():
             tx_hash = result['transaction_hash']
 
             # Call both: a) LSB watermark for backward compat, b) robust diagonal watermark
+            found_target = None
             for ext in ['.png', '.jpg', '.jpeg', '.webp', '.bmp']:
-                target = os.path.join(Config.UPLOAD_FOLDER, f"{image_hash}{ext}")
-                if os.path.exists(target):
+                candidate = os.path.join(Config.UPLOAD_FOLDER, f"{image_hash}{ext}")
+                if os.path.exists(candidate):
+                    found_target = candidate
                     try:
                         wm_path = os.path.join(Config.UPLOAD_FOLDER, f"{image_hash}_watermarked.png")
-                        SteganographyHandler.embed_watermark(target, wm_path, f"tx:{tx_hash}")
+                        SteganographyHandler.embed_watermark(candidate, wm_path, f"tx:{tx_hash}")
                     except Exception as wm_err:
                         print(f"[WATERMARK WARNING] LSB watermark failed: {wm_err}")
 
@@ -402,7 +413,7 @@ def register_on_blockchain():
                         short_hash = image_hash[:8]
                         robust_text = f"BlockVision | {short_wallet} | {short_hash}"
                         robust_path = os.path.join(Config.UPLOAD_FOLDER, f"{image_hash}_robust.png")
-                        SteganographyHandler.embed_robust_watermark(target, robust_path, robust_text)
+                        SteganographyHandler.embed_robust_watermark(candidate, robust_path, robust_text)
                     except Exception as rob_err:
                         print(f"[WATERMARK WARNING] Robust watermark failed: {rob_err}")
                     break
@@ -417,9 +428,9 @@ def register_on_blockchain():
                     owner=user_wallet,
                     filename=filename,
                     ipfs_cid=ipfs_cid,
-                    dhash_hex=calculate_dhash(target) if target and os.path.exists(target) else None,
-                    phash_hex=calculate_phash(target) if target and os.path.exists(target) else None,
-                    ahash_hex=calculate_ahash(target) if target and os.path.exists(target) else None
+                    dhash_hex=calculate_dhash(found_target) if found_target and os.path.exists(found_target) else None,
+                    phash_hex=calculate_phash(found_target) if found_target and os.path.exists(found_target) else None,
+                    ahash_hex=calculate_ahash(found_target) if found_target and os.path.exists(found_target) else None
                 )
                 db.upsert_user_profile(user_wallet, auth_method=getattr(g, 'login_type', 'metamask'), guest_id=getattr(g, 'guest_id', None))
                 db.record_activity('register', actor=user_wallet, status='success', resource_id=image_hash, details={'filename': filename, 'tx': tx_hash})
@@ -447,7 +458,8 @@ def register_on_blockchain():
                 'watermarkedUrl': f"/api/image/{image_hash}_robust.png",
                 'watermarkType': "visible + LSB",
                 'timestamp': datetime.now().isoformat(),
-                'isRevoked': False
+                'isRevoked': False,
+                'ledger_proof': create_ledger_proof(image_hash, user_wallet, filename, ipfs_cid)
             }
             if is_re_register:
                 resp['warning'] = 'Previous registration was revoked. Image is now re-registered and active.'
@@ -555,7 +567,8 @@ def upload_and_register():
             'watermarkedUrl': f"/api/image/{image_hash}_robust.png",
             'watermarkType': "visible + LSB",
             'message': msg,
-            'isRevoked': False
+            'isRevoked': False,
+            'ledger_proof': create_ledger_proof(image_hash, user_wallet, filename, ipfs_cid)
         }
         if is_re_register:
             combined['warning'] = 'Previous registration was revoked. Image is now re-registered and active.'
@@ -567,6 +580,56 @@ def upload_and_register():
         return jsonify({'error': f'Combined operation failed: {str(e)}'}), 500
 
 
+def _resolve_or_hydrate_details(blockchain, image_hash, data=None):
+    """
+    Resolve image details across primary blockchain, LocalLedger, EnterpriseDB,
+    and (in local mode) cryptographically signed ledger_proof for serverless consistency.
+    Returns (details_dict, target_chain_instance).
+    """
+    details = blockchain.get_image_details(image_hash)
+    if details.get('exists'):
+        return details, blockchain
+
+    from utils.local_ledger import LocalLedger
+    local = LocalLedger()
+    loc_det = local.get_image_details(image_hash)
+    if loc_det.get('exists'):
+        return loc_det, local
+
+    try:
+        from utils.database import get_enterprise_db
+        asset = get_enterprise_db().get_asset(image_hash)
+        if asset:
+            local.hydrate_block(
+                image_hash=image_hash,
+                owner=asset.get('owner', ''),
+                file_name=asset.get('filename', 'image'),
+                ipfs_cid=asset.get('ipfs_cid', ''),
+                timestamp=asset.get('timestamp'),
+                is_revoked=bool(asset.get('is_revoked', False)),
+            )
+            return local.get_image_details(image_hash), local
+    except Exception:
+        pass
+
+    if getattr(blockchain, 'mode', 'local') == 'local' and isinstance(data, dict):
+        proof_claims = verify_ledger_proof(data.get('ledger_proof'), expected_hash=image_hash)
+        if proof_claims:
+            return {
+                'exists': True,
+                'image_hash': image_hash,
+                'owner': proof_claims['owner'],
+                'file_name': proof_claims.get('file_name', 'image'),
+                'ipfsCID': proof_claims.get('ipfs_cid', ''),
+                'ipfs_cid': proof_claims.get('ipfs_cid', ''),
+                'timestamp': proof_claims.get('timestamp'),
+                'isRevoked': bool(proof_claims.get('is_revoked', False)),
+                '_needs_hydrate': True,
+            }, local
+
+    return {'exists': False, 'isRevoked': False}, blockchain
+
+
 @upload_bp.route('/api/revoke', methods=['POST'])
 @require_auth
 def revoke_image_endpoint():
@@ -574,13 +637,13 @@ def revoke_image_endpoint():
     try:
         data = request.get_json(silent=True) or {}
         image_hash = data.get('imageHash') or data.get('image_hash', '')
-        image_hash = image_hash.strip()
+        image_hash = image_hash.strip().lower()
 
         if not image_hash or not HASH_REGEX.match(image_hash):
             return jsonify({'success': False, 'error': 'Valid imageHash is required (alphanumeric string).'}), 400
 
         blockchain = get_blockchain()
-        details = blockchain.get_image_details(image_hash)
+        details, active_chain = _resolve_or_hydrate_details(blockchain, image_hash, data)
 
         if not details.get('exists'):
             return jsonify({'success': False, 'error': 'Image is not registered on blockchain'}), 404
@@ -595,10 +658,25 @@ def revoke_image_endpoint():
                 'success': True,
                 'message': 'Image is already revoked',
                 'imageHash': image_hash,
-                'revoked': True
+                'revoked': True,
+                'ledger_proof': create_ledger_proof(
+                    image_hash, owner, details.get('file_name', 'image'),
+                    details.get('ipfsCID') or details.get('ipfs_cid', ''),
+                    details.get('timestamp'), True
+                )
             }), 200
 
-        res = blockchain.revoke_image(image_hash, user_wallet)
+        if details.get('_needs_hydrate'):
+            active_chain.hydrate_block(
+                image_hash=image_hash,
+                owner=owner,
+                file_name=details.get('file_name', 'image'),
+                ipfs_cid=details.get('ipfsCID') or details.get('ipfs_cid', ''),
+                timestamp=details.get('timestamp'),
+                is_revoked=False,
+            )
+
+        res = active_chain.revoke_image(image_hash, user_wallet)
         if res.get('status') == 'success' or res.get('isRevoked'):
             try:
                 from utils.database import get_enterprise_db
@@ -612,7 +690,12 @@ def revoke_image_endpoint():
                 'message': 'Image registration successfully revoked',
                 'imageHash': image_hash,
                 'revoked': True,
-                'transaction_hash': res.get('transaction_hash')
+                'transaction_hash': res.get('transaction_hash'),
+                'ledger_proof': create_ledger_proof(
+                    image_hash, owner, details.get('file_name', 'image'),
+                    details.get('ipfsCID') or details.get('ipfs_cid', ''),
+                    details.get('timestamp'), True
+                )
             }), 200
         else:
             return jsonify({'success': False, 'error': res.get('error', 'Revocation failed')}), 500
@@ -631,7 +714,7 @@ def transfer_image_endpoint():
     """Transfer ownership of a registered image to a new wallet address"""
     try:
         data = request.get_json(silent=True) or {}
-        image_hash = (data.get('imageHash') or data.get('image_hash') or '').strip()
+        image_hash = (data.get('imageHash') or data.get('image_hash') or '').strip().lower()
         new_owner = (data.get('newOwner') or data.get('new_owner') or '').strip()
 
         if not image_hash or not HASH_REGEX.match(image_hash):
@@ -643,8 +726,8 @@ def transfer_image_endpoint():
         user_wallet = g.wallet_address
         blockchain = get_blockchain()
 
-        # Check ownership
-        details = blockchain.get_image_details(image_hash)
+        # Check ownership across chain, local ledger, DB, or signed serverless proof
+        details, active_chain = _resolve_or_hydrate_details(blockchain, image_hash, data)
         if not details.get('exists'):
             return jsonify({'success': False, 'error': 'Image not registered'}), 404
 
@@ -658,7 +741,17 @@ def transfer_image_endpoint():
         if current_owner == new_owner.strip().lower():
             return jsonify({'success': False, 'error': 'New owner must be different from current owner'}), 400
 
-        result = blockchain.transfer_image(image_hash, user_wallet, new_owner)
+        if details.get('_needs_hydrate'):
+            active_chain.hydrate_block(
+                image_hash=image_hash,
+                owner=details.get('owner', user_wallet),
+                file_name=details.get('file_name', 'image'),
+                ipfs_cid=details.get('ipfsCID') or details.get('ipfs_cid', ''),
+                timestamp=details.get('timestamp'),
+                is_revoked=False,
+            )
+
+        result = active_chain.transfer_image(image_hash, user_wallet, new_owner)
         try:
             from utils.database import get_enterprise_db
             edb = get_enterprise_db()
@@ -674,7 +767,12 @@ def transfer_image_endpoint():
             'transaction_hash': result.get('transaction_hash', ''),
             'previousOwner': user_wallet,
             'newOwner': new_owner,
-            'owner': new_owner
+            'owner': new_owner,
+            'ledger_proof': create_ledger_proof(
+                image_hash, new_owner, details.get('file_name', 'image'),
+                details.get('ipfsCID') or details.get('ipfs_cid', ''),
+                details.get('timestamp'), False
+            )
         }), 200
 
     except PermissionError as pe:

@@ -181,6 +181,8 @@ def api_v1_generate_key():
         data = request.get_json(silent=True) or {}
         name = (data.get('name') or 'Developer Key').strip()[:80]
         owner = (data.get('owner') or '0x0000000000000000000000000000000000000000').strip()
+        if not re.match(r'^0x[a-fA-F0-9]{40}$', owner):
+            return jsonify({'success': False, 'error': 'Valid 42-character Ethereum owner address is required'}), 400
         key_secret = f"bv_live_{secrets.token_hex(20)}"
 
         db = get_enterprise_db()

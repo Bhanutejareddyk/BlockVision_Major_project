@@ -154,7 +154,7 @@ class LocalLedger:
             blocks.append(block)
             self._save(blocks)
         
-        tx_hash_hex = '0x' + block['block_hash']
+            tx_hash_hex = '0x' + block['block_hash']
         return {
             'status': 'success',
             'transaction_hash': tx_hash_hex,
@@ -165,6 +165,36 @@ class LocalLedger:
             'owner': block['owner'],
             'isRevoked': False
         }
+
+    def hydrate_block(self, image_hash, owner, file_name='image', ipfs_cid='', timestamp=None, is_revoked=False):
+        """Ensure an existing verified record is present in this instance's local ledger."""
+        clean_hash = (image_hash or '').strip().lower()
+        if not clean_hash or not owner:
+            return None
+        with _LOCK:
+            blocks = self._load()
+            existing = next((b for b in blocks if b['image_hash'].lower() == clean_hash), None)
+            if existing:
+                return existing
+            prev_hash = GENESIS_HASH
+            if blocks:
+                last_block = blocks[-1]
+                prev_hash = last_block.get('block_hash') or _block_hash(last_block)
+                last_block['block_hash'] = prev_hash
+            block = {
+                'index': len(blocks),
+                'image_hash': clean_hash,
+                'file_name': file_name or 'image',
+                'owner': owner.strip().lower(),
+                'ipfs_cid': ipfs_cid or '',
+                'timestamp': int(timestamp or time.time()),
+                'prev_hash': prev_hash,
+                'isRevoked': bool(is_revoked)
+            }
+            block['block_hash'] = _block_hash(block)
+            blocks.append(block)
+            self._save(blocks)
+            return block
 
     def revoke_image(self, image_hash, user_wallet):
         with _LOCK:
